@@ -109,3 +109,100 @@ export function removeCategory(id) {
 export function fetchProfile() {
   return get('/me')
 }
+
+/* ---------------- 概览看板 ---------------- */
+
+/**
+ * 后台数据看板（一次拿齐，不用为了几个数字拉全量列表）
+ * -> { data: { stats:{itemTotal,categoryTotal,featured,hot,poemTotal,userTotal,listenRain},
+ *              cats:[{id,name,count}], trend:[{day,count}], latest:[{id,content,source,createdAt}] } }
+ */
+export function fetchDashboard() {
+  return get('/dashboard')
+}
+
+/* ---------------- 众声诗笺（app_poem） ---------------- */
+
+/** 分页列表：{ page, pageSize, keyword } -> { data:{ items, total, page, pageSize } } */
+export function fetchPoems({ page = 1, pageSize = 10, keyword = '' } = {}) {
+  const kw = encodeURIComponent(keyword || '')
+  return get(`/poems?page=${page}&pageSize=${pageSize}&keyword=${kw}`)
+}
+
+/** 后台补录一句 */
+export function createPoem(body) {
+  return post('/poems', body)
+}
+
+/** 修改留句 */
+export function updatePoem(id, body) {
+  return put(`/poems/${id}`, body)
+}
+
+/** 删除留句 */
+export function removePoem(id) {
+  return del(`/poems/${id}`)
+}
+
+/* ---------------- 前台用户（app_user） ---------------- */
+
+/** 分页列表：返回字段不含 password */
+export function fetchUsers({ page = 1, pageSize = 10, keyword = '' } = {}) {
+  const kw = encodeURIComponent(keyword || '')
+  return get(`/users?page=${page}&pageSize=${pageSize}&keyword=${kw}`)
+}
+
+/** 调整用户角色：role = 'user' | 'admin' */
+export function updateUserRole(id, role) {
+  return put(`/users/${id}/role`, { role })
+}
+
+/** 删除用户 */
+export function removeUser(id) {
+  return del(`/users/${id}`)
+}
+
+/* ---------------- 导出 ---------------- */
+
+/**
+ * 下载 CSV（浏览器直接触发下载，不用 fetch，避免和 JSON 解析打架）
+ * type: items | categories | poems | users
+ * 注意：导出接口同样要带 token，这里用 fetch + blob 再触发 a 标签下载
+ */
+export async function exportCsv(type) {
+  const headers = {}
+  const t = token()
+  if (t) headers['Authorization'] = 'Bearer ' + t
+
+  let res
+  try {
+    res = await fetch(`${BASE}/export/${type}`, { headers })
+  } catch {
+    return { success: false, message: '网络异常，导出失败' }
+  }
+  if (res.status === 401) return { success: false, code: 401, message: '登录已失效，请重新登录' }
+  if (!res.ok) return { success: false, message: `导出失败（HTTP ${res.status}）` }
+
+  const blob = await res.blob()
+  // 优先用后端给的 filename*（带中文名），失败则退回默认名
+  let filename = `export-${type}.csv`
+  const cd = res.headers.get('Content-Disposition') || ''
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/i)
+  if (m) {
+    try {
+      filename = decodeURIComponent(m[1])
+    } catch {
+      /* 保留默认名 */
+    }
+  }
+
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return { success: true, filename }
+}

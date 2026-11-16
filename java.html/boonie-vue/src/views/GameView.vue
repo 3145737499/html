@@ -109,8 +109,22 @@ const toasts = []
 const umb = { x: 0, targetX: 0, hw: 80, ch: 34, tilt: 0 }
 /** 烟雾团 */
 const mists = []
+/** 流云（横贯画面的薄雾带，让底图一直在动） */
+const clouds = []
+/** 远飞的墨鸟 */
+const birds = []
+/** 背景细雨的雨丝（与首页 .rain 同款氛围层，不参与计分） */
+const drizzle = []
 /** 流萤 */
 const flies = []
+
+/* ---------------- 背景：复用首页英雄区的水墨横幅 ----------------
+ * 与 HomeView 的 .hero-banner 同一张 /ink-hero-v2.webp（16:10，与画布比例几乎一致），
+ * 在画布上做「呼吸缩放 + 横向缓移 + 随伞位视差」，复刻首页那个会动的墨色山水。
+ */
+const HERO_SRC = '/ink-hero-v2.webp'
+let heroImg = null
+let heroReady = false
 
 const WATER_Y_RATIO = 0.9
 
@@ -326,6 +340,33 @@ function updateAmbient(dt, t) {
     m.x += m.spd * dt
     if (m.x - m.r > W) m.x = -m.r
   }
+  // 流云横掠：到右边就换一条高度重新从左飘出
+  if (!reducedMotion) {
+    for (const c of clouds) {
+      c.x += c.spd * dt
+      if (c.x - c.w > W) {
+        c.x = -c.w
+        c.y = rand(H * 0.18, H * 0.72)
+      }
+    }
+    for (const b of birds) {
+      b.x += b.spd * dt
+      b.y += Math.sin(t * 0.00055 + b.ph) * 5 * dt
+      if (b.x > W + 80) {
+        b.x = -80
+        b.y = rand(H * 0.12, H * 0.38)
+      }
+    }
+    // 背景雨丝：斜落，出画就从顶部重新飘下
+    for (const d of drizzle) {
+      d.y += d.spd * dt
+      d.x -= d.spd * 0.16 * dt
+      if (d.y > H + 10 || d.x < -d.len) {
+        d.y = rand(-140, -20)
+        d.x = rand(0, W + 40)
+      }
+    }
+  }
   for (const f of flies) {
     f.y -= f.spd * dt
     f.x += Math.sin(f.ph + t * 0.0004 + f.y * 0.012) * 14 * dt
@@ -339,51 +380,158 @@ function updateAmbient(dt, t) {
 /* ---------------- 绘制 ---------------- */
 function drawBackdrop(t) {
   const stormy = mode.value === 'storm'
-  // 纸底
-  const sky = ctx.createLinearGradient(0, 0, 0, H)
-  if (stormy) {
-    sky.addColorStop(0, '#dfe6e0')
-    sky.addColorStop(1, '#ded6c2')
+
+  if (heroReady && heroImg) {
+    /* ===== 首页同款水墨横幅（动态：呼吸缩放 + 横向缓移 + 随伞视差） =====
+     * 强度按「明显一点」调过：一眼能看出背景是活的，但雨滴依旧是主角。
+     */
+    const still = reducedMotion // 系统「减少动态效果」时只定格，不漂移
+    const breathe = still ? 1.07 : 1.075 + Math.sin(t * 0.00018) * 0.022
+    const driftX = still ? 0 : Math.sin(t * 0.00009) * 26
+    const driftY = still ? 0 : Math.sin(t * 0.00013) * 12
+    // 伞在左右移动时底图反向位移（与首页鼠标视差同一逻辑，这里由伞位驱动）
+    const par = still || !W ? 0 : clamp((umb.x / W) * 2 - 1, -1, 1)
+    const iw = heroImg.naturalWidth || 1600
+    const ih = heroImg.naturalHeight || 991
+    /* 竖屏（手机 4:5）不硬套 cover：按宽度整幅入画（立轴感），
+     * 亭子、仙鹤、山峦都看得到；上下空出来的地方用宣纸渐层接住，
+     * 接缝再羽化，不硬切。横屏（桌面 16:10）与图片比例几乎一致，直接 cover 铺满。 */
+    const portrait = W / H < 1.2
+    const scale = (portrait ? W / iw : Math.max(W / iw, H / ih)) * breathe
+    const dw = iw * scale
+    const dh = ih * scale
+    const dx = (W - dw) / 2 + driftX - par * 34
+    const dy = (H - dh) / 2 + driftY
+
+    if (portrait) {
+      // 纸底：上淡天光、下淡水面，颜色取自横幅上下边缘
+      const paper = ctx.createLinearGradient(0, 0, 0, H)
+      paper.addColorStop(0, '#f4efe1')
+      paper.addColorStop(0.5, '#edeee0')
+      paper.addColorStop(1, '#dfeae4')
+      ctx.fillStyle = paper
+      ctx.fillRect(0, 0, W, H)
+    }
+
+    ctx.drawImage(heroImg, dx, dy, dw, dh)
+
+    if (portrait) {
+      // 上下接缝羽化：让横幅边缘化进纸面
+      const fade = Math.min(dh * 0.28, 96)
+      const top = ctx.createLinearGradient(0, dy, 0, dy + fade)
+      top.addColorStop(0, 'rgba(244, 239, 225, 1)')
+      top.addColorStop(1, 'rgba(244, 239, 225, 0)')
+      ctx.fillStyle = top
+      ctx.fillRect(0, dy, W, fade)
+      const bot = ctx.createLinearGradient(0, dy + dh - fade, 0, dy + dh)
+      bot.addColorStop(0, 'rgba(223, 234, 228, 0)')
+      bot.addColorStop(1, 'rgba(223, 234, 228, 1)')
+      ctx.fillStyle = bot
+      ctx.fillRect(0, dy + dh - fade, W, fade)
+    }
+
+    // 纸感柔光：把墨色压淡一点，保证雨珠 / 飞花在画面上读得清
+    ctx.fillStyle = stormy ? 'rgba(40, 62, 57, 0.34)' : 'rgba(246, 242, 231, 0.20)'
+    ctx.fillRect(0, 0, W, H)
+
+    // 顶部天光，让 HUD 那一行更透气
+    const sun = ctx.createLinearGradient(0, 0, 0, H * 0.34)
+    sun.addColorStop(0, 'rgba(251, 248, 238, 0.62)')
+    sun.addColorStop(1, 'rgba(251, 248, 238, 0)')
+    ctx.fillStyle = sun
+    ctx.fillRect(0, 0, W, H * 0.34)
   } else {
-    sky.addColorStop(0, '#eef4ee')
-    sky.addColorStop(1, '#e9e2cd')
+    /* 图片未就绪时的兜底：宣纸渐层 */
+    const sky = ctx.createLinearGradient(0, 0, 0, H)
+    if (stormy) {
+      sky.addColorStop(0, '#dfe6e0')
+      sky.addColorStop(1, '#ded6c2')
+    } else {
+      sky.addColorStop(0, '#eef4ee')
+      sky.addColorStop(1, '#e9e2cd')
+    }
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, W, H)
+
+    // 淡月晕（右上，呼吸）
+    const mx = W * 0.8
+    const my = H * 0.15
+    const mr = Math.min(W, H) * 0.12
+    const breathe = 0.5 + 0.5 * Math.sin(t * 0.0006)
+    const mg = ctx.createRadialGradient(mx, my, 0, mx, my, mr * (1 + breathe * 0.06))
+    mg.addColorStop(0, 'rgba(255,250,235,0.5)')
+    mg.addColorStop(0.5, 'rgba(245,240,225,0.16)')
+    mg.addColorStop(1, 'rgba(245,240,225,0)')
+    ctx.fillStyle = mg
+    ctx.beginPath()
+    ctx.arc(mx, my, mr, 0, Math.PI * 2)
+    ctx.fill()
+
+    // 远山（两层水墨）
+    drawMountains(0.62, '#8fbdb5', 0.22, H * 0.42, 1)
+    drawMountains(0.42, '#3d504b', 0.16, H * 0.55, 2)
   }
-  ctx.fillStyle = sky
-  ctx.fillRect(0, 0, W, H)
 
-  // 淡月晕（右上，呼吸）
-  const mx = W * 0.8
-  const my = H * 0.15
-  const mr = Math.min(W, H) * 0.12
-  const breathe = 0.5 + 0.5 * Math.sin(t * 0.0006)
-  const mg = ctx.createRadialGradient(mx, my, 0, mx, my, mr * (1 + breathe * 0.06))
-  mg.addColorStop(0, 'rgba(255,250,235,0.5)')
-  mg.addColorStop(0.5, 'rgba(245,240,225,0.16)')
-  mg.addColorStop(1, 'rgba(245,240,225,0)')
-  ctx.fillStyle = mg
-  ctx.beginPath()
-  ctx.arc(mx, my, mr, 0, Math.PI * 2)
-  ctx.fill()
+  /* ===== 以下为首页底层 InkBackdrop 那套效果，移植到画布上 ===== */
+  const par = reducedMotion || !W ? 0 : clamp((umb.x / W) * 2 - 1, -1, 1)
+  const parY = reducedMotion || !H ? 0 : clamp((H / 2 - umb.ch) / H, 0, 1) - 0.5
 
-  // 远山（两层水墨）
-  drawMountains(0.62, '#8fbdb5', 0.22, H * 0.42, 1)
-  drawMountains(0.42, '#3d504b', 0.16, H * 0.55, 2)
+  // ---- 山腰云雾带：三层不同速度反向飘动（对应 .fog-a/b/c，34/42/50s 交替） ----
+  drawFogBands(t, par)
 
-  // 烟雾团
+  // ---- 临水的竹枝、芦苇：随风轻摆（对应 .bamboo-sway / .reed-sway） ----
+  drawBamboo(t, par)
+  drawReeds(t, par)
+
+  // 流云：横贯画面的薄雾带，缓慢飘过（最直观的「动态」）
+  for (const c of clouds) {
+    ctx.save()
+    ctx.translate(c.x + c.w / 2 - par * 10, c.y)
+    ctx.scale(1, c.h / (c.w / 2))
+    const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, c.w / 2)
+    cg.addColorStop(0, `rgba(247, 245, 236, ${c.a})`)
+    cg.addColorStop(0.55, `rgba(238, 244, 240, ${c.a * 0.6})`)
+    cg.addColorStop(1, 'rgba(238, 244, 240, 0)')
+    ctx.fillStyle = cg
+    ctx.beginPath()
+    ctx.arc(0, 0, c.w / 2, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+
+  // 墨鸟：两只慢慢横掠天边（扇翅）
+  if (!reducedMotion) {
+    ctx.save()
+    ctx.strokeStyle = 'rgba(52, 72, 67, 0.62)'
+    ctx.lineCap = 'round'
+    for (const b of birds) {
+      const flap = Math.sin(t * 0.007 + b.ph)
+      const s = 9 * b.s
+      ctx.lineWidth = 1.3 * b.s
+      ctx.beginPath()
+      ctx.moveTo(b.x - s, b.y - flap * s * 0.25)
+      ctx.quadraticCurveTo(b.x - s * 0.45, b.y - flap * s * 0.85, b.x, b.y)
+      ctx.quadraticCurveTo(b.x + s * 0.45, b.y - flap * s * 0.85, b.x + s, b.y - flap * s * 0.25)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // 烟雾团（与首页同款云雾流动，让底图一直在「动」）
   for (const m of mists) {
     const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r)
-    g.addColorStop(0, 'rgba(220, 235, 231, 0.5)')
-    g.addColorStop(1, 'rgba(220, 235, 231, 0)')
+    g.addColorStop(0, 'rgba(226, 238, 234, 0.42)')
+    g.addColorStop(1, 'rgba(226, 238, 234, 0)')
     ctx.fillStyle = g
     ctx.beginPath()
     ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2)
     ctx.fill()
   }
 
-  // 水面
+  // 水面：淡一些的水平线，仍作为「雨滴落水」的位置提示
   const wy = waterY()
-  ctx.strokeStyle = 'rgba(61, 80, 75, 0.4)'
-  ctx.lineWidth = 2
+  ctx.strokeStyle = 'rgba(61, 80, 75, 0.26)'
+  ctx.lineWidth = 1.6
   ctx.beginPath()
   ctx.moveTo(0, wy)
   for (let x = 0; x <= W; x += 18) {
@@ -392,10 +540,25 @@ function drawBackdrop(t) {
   ctx.stroke()
   // 水面倒影淡染
   const wg = ctx.createLinearGradient(0, wy, 0, H)
-  wg.addColorStop(0, 'rgba(143, 189, 181, 0.18)')
+  wg.addColorStop(0, 'rgba(143, 189, 181, 0.16)')
   wg.addColorStop(1, 'rgba(143, 189, 181, 0)')
   ctx.fillStyle = wg
   ctx.fillRect(0, wy, W, H - wy)
+
+  // 背景雨丝（首页 .rain 那层氛围雨，最前面，不参与计分）
+  if (!reducedMotion) {
+    ctx.save()
+    ctx.lineWidth = 1
+    ctx.lineCap = 'round'
+    for (const d of drizzle) {
+      ctx.strokeStyle = `rgba(116, 154, 146, ${d.a})`
+      ctx.beginPath()
+      ctx.moveTo(d.x, d.y)
+      ctx.lineTo(d.x - d.len * 0.16, d.y + d.len)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
 }
 
 function drawMountains(ampRatio, color, alpha, baseY, seed) {
@@ -416,6 +579,127 @@ function drawMountains(ampRatio, color, alpha, baseY, seed) {
   ctx.restore()
 }
 
+/* ---------------- 首页 InkBackdrop 效果的画布移植 ---------------- */
+
+/** 山腰云雾带：三层椭圆雾带，速度与方向交替（对应首页 .fog-a/b/c） */
+function drawFogBands(t, par) {
+  if (reducedMotion) {
+    // 定格版：静态三条，保留层次
+    const bands = [
+      { y: 0.62, rx: 0.46, ry: 0.05, a: 0.5 },
+      { y: 0.7, rx: 0.52, ry: 0.045, a: 0.44 },
+      { y: 0.78, rx: 0.56, ry: 0.04, a: 0.38 },
+    ]
+    for (const b of bands) {
+      const g = ctx.createRadialGradient(W / 2, H * b.y, 0, W / 2, H * b.y, W * b.rx)
+      g.addColorStop(0, `rgba(246, 248, 241, ${b.a})`)
+      g.addColorStop(1, 'rgba(246, 248, 241, 0)')
+      ctx.save()
+      ctx.translate(W / 2, H * b.y)
+      ctx.scale(1, (H * b.ry) / (W * b.rx))
+      ctx.fillStyle = g
+      ctx.beginPath()
+      ctx.arc(0, 0, W * b.rx, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+    return
+  }
+  // 三层：速度不同、方向交替，像真雾一样互相穿过
+  const bands = [
+    { y: 0.6, rx: 0.44, ry: 0.055, a: 0.48, sx: 52, sy: -6, p: 34000, dir: 1 },
+    { y: 0.69, rx: 0.5, ry: 0.05, a: 0.42, sx: -42, sy: 4, p: 42000, dir: -1 },
+    { y: 0.77, rx: 0.55, ry: 0.042, a: 0.36, sx: 44, sy: -3, p: 50000, dir: 1 },
+  ]
+  for (const b of bands) {
+    // ease-in-out alternate ≈ 三角波的平滑版
+    const k = 0.5 - 0.5 * Math.cos((t / b.p) * Math.PI * 2)
+    const ox = b.sx * (k * 2 - 1) * b.dir - par * 14
+    const oy = b.sy * (k * 2 - 1) * b.dir
+    const cx = W / 2 + ox
+    const cy = H * b.y + oy
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(1, (H * b.ry) / (W * b.rx))
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, W * b.rx)
+    g.addColorStop(0, `rgba(247, 249, 242, ${b.a})`)
+    g.addColorStop(0.6, `rgba(240, 246, 240, ${b.a * 0.55})`)
+    g.addColorStop(1, 'rgba(240, 246, 240, 0)')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.arc(0, 0, W * b.rx, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+}
+
+/** 左侧竹枝：从画外斜伸进画面，随风轻摆 */
+function drawBamboo(t, par) {
+  const sway = reducedMotion ? 0 : Math.sin(t * 0.0009) * 0.045
+  const bx = -W * 0.03 - par * 22
+  ctx.save()
+  ctx.translate(bx, H * 0.16)
+  ctx.rotate(-0.32 + sway)
+
+  // 主枝
+  ctx.strokeStyle = 'rgba(96, 124, 108, 0.5)'
+  ctx.lineWidth = 2.2
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.quadraticCurveTo(W * 0.06, H * 0.28, W * 0.05, H * 0.62)
+  ctx.stroke()
+
+  // 竹节 + 侧叶
+  const leaf = (x, y, ang, len, alpha) => {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(ang + sway * 1.6)
+    ctx.fillStyle = `rgba(104, 134, 116, ${alpha})`
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.quadraticCurveTo(len * 0.55, -len * 0.22, len, 0)
+    ctx.quadraticCurveTo(len * 0.55, len * 0.16, 0, 0)
+    ctx.fill()
+    ctx.restore()
+  }
+  const nodes = [0.2, 0.36, 0.52]
+  for (let i = 0; i < nodes.length; i++) {
+    const ny = H * 0.16 + nodes[i] * H * 0.46
+    const nx = W * 0.055 + i * 2
+    ctx.strokeStyle = 'rgba(90, 118, 102, 0.4)'
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(nx - 7, ny)
+    ctx.lineTo(nx + 7, ny)
+    ctx.stroke()
+    leaf(nx + 4, ny, -0.25 + i * 0.12, 52 - i * 6, 0.42)
+    leaf(nx + 4, ny, 0.5 - i * 0.1, 40 - i * 4, 0.32)
+  }
+  ctx.restore()
+}
+
+/** 左下芦苇：细长叶随水风摆动 */
+function drawReeds(t, par) {
+  const wind = reducedMotion ? 0 : Math.sin(t * 0.0013) * 0.06
+  ctx.save()
+  ctx.translate(-par * 16, 0)
+  for (let i = 0; i < 3; i++) {
+    const x = W * (0.88 + i * 0.045)
+    const baseY = H * 0.99
+    const tipY = H * (0.72 + i * 0.03)
+    const bend = 18 + i * 6 + wind * 260
+    ctx.strokeStyle = `rgba(92, 120, 104, ${0.34 - i * 0.06})`
+    ctx.lineWidth = 1.4
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(x, baseY)
+    ctx.quadraticCurveTo(x + bend * 0.4, (baseY + tipY) / 2, x + bend, tipY)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
 function drawDrop(d) {
   ctx.save()
   ctx.translate(d.x, d.y)
@@ -428,8 +712,15 @@ function drawDrop(d) {
     ctx.moveTo(0, 0)
     ctx.lineTo(-d.vx * 0.06, -22)
     ctx.stroke()
+    // 亮边：墨色山水底图上给雨丝描一圈淡光，保证看得清（不掉分时也不刺眼）
+    ctx.strokeStyle = 'rgba(252, 250, 243, 0.55)'
+    ctx.lineWidth = d.size + 1.8
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(-d.vx * 0.04, -12)
+    ctx.stroke()
     // 主雨丝
-    ctx.strokeStyle = 'rgba(78, 141, 134, 0.82)'
+    ctx.strokeStyle = 'rgba(78, 141, 134, 0.85)'
     ctx.lineWidth = d.size
     ctx.beginPath()
     ctx.moveTo(0, 0)
@@ -440,12 +731,16 @@ function drawDrop(d) {
     const g = ctx.createLinearGradient(0, -d.size, 0, d.size)
     g.addColorStop(0, 'rgba(216, 178, 106, 0.96)')
     g.addColorStop(1, 'rgba(179, 120, 70, 0.92)')
+    // 淡光底衬：与背景分离，避免飞花没入花丛里
+    ctx.shadowColor = 'rgba(255, 252, 244, 0.7)'
+    ctx.shadowBlur = 7
     ctx.fillStyle = g
     ctx.beginPath()
     ctx.moveTo(0, -d.size)
     ctx.bezierCurveTo(d.size * 1.1, -d.size * 0.4, d.size * 0.8, d.size * 0.7, 0, d.size)
     ctx.bezierCurveTo(-d.size * 0.8, d.size * 0.7, -d.size * 1.1, -d.size * 0.4, 0, -d.size)
     ctx.fill()
+    ctx.shadowBlur = 0
     ctx.strokeStyle = 'rgba(140, 95, 50, 0.5)'
     ctx.lineWidth = 0.9
     ctx.beginPath()
@@ -457,12 +752,15 @@ function drawDrop(d) {
     const g = ctx.createLinearGradient(-d.size, 0, d.size, 0)
     g.addColorStop(0, 'rgba(78, 141, 134, 0.95)')
     g.addColorStop(1, 'rgba(60, 110, 103, 0.9)')
+    ctx.shadowColor = 'rgba(255, 252, 244, 0.7)'
+    ctx.shadowBlur = 7
     ctx.fillStyle = g
     ctx.beginPath()
     ctx.moveTo(-d.size, 0)
     ctx.quadraticCurveTo(0, -d.size * 0.5, d.size, 0)
     ctx.quadraticCurveTo(0, d.size * 0.5, -d.size, 0)
     ctx.fill()
+    ctx.shadowBlur = 0
     ctx.strokeStyle = 'rgba(40, 82, 75, 0.5)'
     ctx.lineWidth = 0.9
     ctx.beginPath()
@@ -906,6 +1204,13 @@ onMounted(() => {
   ctx = cvs.value.getContext('2d')
   resize()
   loadBest()
+
+  /* 首页同款水墨横幅（失败则保持兜底宣纸底，不影响游戏） */
+  heroImg = new Image()
+  heroImg.onload = () => { heroReady = true }
+  heroImg.onerror = () => { heroReady = false }
+  heroImg.src = HERO_SRC
+
   try {
     reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   } catch {
@@ -919,6 +1224,38 @@ onMounted(() => {
       y: rand(H * 0.2, H * 0.7),
       r: rand(60, 140),
       spd: rand(6, 16),
+    })
+  }
+  // 初始化流云：三条不同速度的薄雾带
+  for (let i = 0; i < 3; i++) {
+    clouds.push({
+      x: rand(-W * 0.6, W * 0.8),
+      y: rand(H * 0.16, H * 0.7),
+      w: rand(W * 0.5, W * 0.95),
+      h: rand(H * 0.1, H * 0.2),
+      spd: rand(5, 12),
+      a: rand(0.18, 0.32),
+    })
+  }
+  // 初始化墨鸟：从画面外慢慢掠过
+  for (let i = 0; i < 2; i++) {
+    birds.push({
+      x: rand(-W * 0.2, W),
+      y: rand(H * 0.12, H * 0.38),
+      spd: rand(13, 21),
+      ph: rand(0, Math.PI * 2),
+      s: rand(0.8, 1.3),
+    })
+  }
+  // 初始化背景雨丝：小屏减半，避免压性能
+  const dn = W < 720 ? 12 : 22
+  for (let i = 0; i < dn; i++) {
+    drizzle.push({
+      x: rand(0, W),
+      y: rand(-H, H),
+      len: rand(34, 88),
+      spd: rand(260, 520),
+      a: rand(0.06, 0.16),
     })
   }
   // 初始化流萤（reduced-motion 时不生成，保持安静）
@@ -1222,7 +1559,8 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(201, 163, 92, 0.5);
   border-radius: 4px;
   overflow: hidden;
-  background: #eef4ee;
+  /* 底色与首页宣纸一致：底图加载前不闪白 */
+  background: #ece9db;
   box-shadow: inset 0 0 40px rgba(201, 163, 92, 0.08);
   touch-action: none;
   cursor: none;
@@ -1244,8 +1582,9 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 12px;
   text-align: center;
-  background: rgba(244, 241, 232, 0.66);
-  backdrop-filter: blur(3px);
+  /* 半透宣纸纱：既保证文字可读，又让底下的水墨横幅若隐若现 */
+  background: rgba(246, 243, 234, 0.5);
+  backdrop-filter: blur(2px);
   cursor: default;
   padding: 20px;
 }

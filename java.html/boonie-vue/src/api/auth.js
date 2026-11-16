@@ -1,6 +1,6 @@
 /**
  * 认证 API 层
- * 对接 Spring Boot 后端（/api/auth/*，开发环境经 Vite 代理转发到 http://192.168.68.30:9090）
+ * 对接 Spring Boot 后端（/api/auth/*，开发环境经 Vite 代理转发到 http://127.0.0.1:9090）
  * 统一返回结构：{ success, message, token, data }
  */
 
@@ -11,12 +11,14 @@ const TIMEOUT_MS = 8000
 
 async function request(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) }
+  // 以 /api 开头的路径视为「绝对接口路径」（如 /api/health 不在 /api/auth 下），原样使用
+  const url = path.startsWith('/api') ? path : `${BASE}${path}`
 
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null
   const timer = ctrl ? setTimeout(() => ctrl.abort(), TIMEOUT_MS) : null
 
   try {
-    const res = await fetch(`${BASE}${path}`, {
+    const res = await fetch(url, {
       ...options,
       headers,
       ...(ctrl ? { signal: ctrl.signal } : {}),
@@ -76,4 +78,14 @@ export function fetchMe(token) {
   return request('/me', {
     headers: token ? { Authorization: 'Bearer ' + token } : {},
   })
+}
+
+/**
+ * 后端连通性自检：GET /api/health -> { success: true }
+ * ⚠️ LoginView.vue 一直在 import 这个函数，但本文件此前没有导出它，
+ * 导致 Vite 启动时报「No matching export in src/api/auth.js for import "health"」，
+ * 整个登录/注册页无法编译加载 —— 这正是「别人登录注册不了」的根因。别删。
+ */
+export function health() {
+  return request('/api/health')
 }
