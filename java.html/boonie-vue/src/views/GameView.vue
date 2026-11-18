@@ -107,6 +107,11 @@ const floats = []
 const toasts = []
 /** 伞 */
 const umb = { x: 0, targetX: 0, hw: 80, ch: 34, tilt: 0 }
+/** 背景图鼠标跟随：与主页 HomeView 的 heroPx / bannerStyle 完全同款公式 */
+const bgPx = ref({ x: 0, y: 0 })
+const bgStyle = computed(() => ({
+  transform: `scale(1.08) translate(${bgPx.value.x * -12}px, ${bgPx.value.y * -8}px)`,
+}))
 /** 背景细雨的雨丝（氛围层，不参与计分） */
 const drizzle = []
 /** 流萤 */
@@ -350,23 +355,15 @@ function updateAmbient(dt, t) {
 
 /* ---------------- 绘制 ---------------- */
 /**
- * 背景：画布本身保持透明 —— 全局 InkBackdrop（主页同款动态水墨山水 + 飘落花瓣）
- * 直接透过画布显示，云雾流动、竹枝摇曳、孤舟轻晃、花瓣飘落全部来自那一层。
- * 这里只补游戏需要的轻量氛围：疾雨暗调、顶部天光、水面线、背景雨丝。
+ * 背景：主页同款背景图由 .bg-hero 负责（CSS 背景 + 鼠标跟随 transform），
+ * 画布保持透明，只画游戏元素与轻量氛围：水面线、背景雨丝、雨滴、伞、涟漪。
  */
 function drawBackdrop(t) {
   /* 透明底必须每帧清屏：以前铺满整幅不透明底图时天然「擦干净」了，
-   * 现在若不 clear，暗角/天光这些半透明层会一帧帧叠加（画面越画越黑）。 */
+   * 现在若不 clear，水面线/雨丝这些半透明层会一帧帧叠加（画面越画越脏）。 */
   ctx.clearRect(0, 0, W, H)
 
   // 疾雨暗调由 .storm-veil 负责（CSS 渐隐纱层，不会在透明背景上留下硬边）
-
-  // 顶部天光，让 HUD 那一行更透气
-  const sun = ctx.createLinearGradient(0, 0, 0, H * 0.34)
-  sun.addColorStop(0, 'rgba(251, 248, 238, 0.34)')
-  sun.addColorStop(1, 'rgba(251, 248, 238, 0)')
-  ctx.fillStyle = sun
-  ctx.fillRect(0, 0, W, H * 0.34)
 
   // 水面：淡一些的水平线，仍作为「雨滴落水」的位置提示
   const wy = waterY()
@@ -752,8 +749,16 @@ function onPointer(e) {
   const el = wrap.value || cvs.value
   if (!el) return
   const rect = el.getBoundingClientRect()
-  const cx = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left
-  umb.targetX = clamp(cx, umb.hw, W - umb.hw)
+  const px = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left
+  const py = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top
+  umb.targetX = clamp(px, umb.hw, W - umb.hw)
+  // 背景图跟鼠标：与主页 onHeroMove 同款（归一化到 -0.5..0.5，CSS transition 负责平滑）
+  bgPx.value = { x: px / rect.width - 0.5, y: py / rect.height - 0.5 }
+}
+
+function onPointerOut() {
+  // 指针离开：背景图回中（同主页 onHeroLeave）
+  bgPx.value = { x: 0, y: 0 }
 }
 
 function onKey(e, down) {
@@ -948,14 +953,20 @@ onMounted(() => {
     if (document.hidden && started.value && !paused.value && !ended.value) paused.value = true
   }
 
-  // 监听挂在外层 canvas-wrap：开局遮罩、暂停/结算面板上也能控制伞
+  // 监听挂在外层 canvas-wrap：开局遮罩、暂停/结算面板上也能控制伞、背景图也会跟随
   const stage = wrap.value || cvs.value
   stage.addEventListener('mousemove', onPointer)
   stage.addEventListener('touchmove', onPointer, { passive: true })
+  stage.addEventListener('mouseleave', onPointerOut)
+  stage.addEventListener('touchend', onPointerOut, { passive: true })
   window.addEventListener('keydown', kd)
   window.addEventListener('keyup', ku)
   document.addEventListener('visibilitychange', onVis)
   cleanup = () => {
+    stage.removeEventListener('mousemove', onPointer)
+    stage.removeEventListener('touchmove', onPointer)
+    stage.removeEventListener('mouseleave', onPointerOut)
+    stage.removeEventListener('touchend', onPointerOut)
     window.removeEventListener('keydown', kd)
     window.removeEventListener('keyup', ku)
     document.removeEventListener('visibilitychange', onVis)
@@ -1004,6 +1015,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div ref="wrap" class="canvas-wrap">
+        <!-- 主页同款背景图：与 HomeView .hero-banner 同一张 /ink-hero-v2.webp + 同款鼠标跟随 -->
+        <div class="bg-hero" :style="bgStyle" aria-hidden="true"></div>
         <canvas ref="cvs"></canvas>
         <!-- 疾雨暗调：柔和渐隐的纱层（不画在画布上，避免出现硬边「黑窗」） -->
         <div class="storm-veil" :class="{ on: mode === 'storm' }"></div>
@@ -1183,10 +1196,6 @@ onBeforeUnmount(() => {
 .rain-stage {
   width: 100%;
   padding: 20px 20px 22px;
-  /* 掀开 card 近乎不透光的纸底与毛玻璃：只留极薄一层纱，
-   * 让全局 InkBackdrop（主页同款动态山水 + 花瓣）透进整个游戏面板 */
-  background: rgba(246, 243, 234, 0.10);
-  backdrop-filter: none;
 }
 
 .hud {
@@ -1234,13 +1243,24 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(201, 163, 92, 0.5);
   border-radius: 4px;
   overflow: hidden;
-  /* 透明底：画布后方就是全局动态水墨背景（与主页同层、同步流动） */
-  background: transparent;
+  background: #ece9db;
   box-shadow: inset 0 0 40px rgba(201, 163, 92, 0.08);
   touch-action: none;
   cursor: none;
 }
+/* 主页同款背景图：与 HomeView .hero-banner 同一张图、同一个 transform 公式 */
+.bg-hero {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: url('/ink-hero-v2.webp') center 34% / cover no-repeat;
+  will-change: transform;
+  transition: transform 0.18s ease-out;
+  pointer-events: none;
+}
 .canvas-wrap canvas {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
