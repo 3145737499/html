@@ -107,26 +107,15 @@ const floats = []
 const toasts = []
 /** 伞 */
 const umb = { x: 0, targetX: 0, hw: 80, ch: 34, tilt: 0 }
-/** 重力视差：指针在画布上的归一化位置（-1..1），背景被指针「牵」着反向缓动（与首页 hero-banner 同款手感） */
-const gaze = { x: 0, y: 0, tx: 0, ty: 0, seen: false }
-/** 烟雾团 */
-const mists = []
-/** 流云（横贯画面的薄雾带，让底图一直在动） */
-const clouds = []
-/** 远飞的墨鸟 */
-const birds = []
-/** 背景细雨的雨丝（与首页 .rain 同款氛围层，不参与计分） */
+/** 背景细雨的雨丝（氛围层，不参与计分） */
 const drizzle = []
 /** 流萤 */
 const flies = []
 
-/* ---------------- 背景：复用首页英雄区的水墨横幅 ----------------
- * 与 HomeView 的 .hero-banner 同一张 /ink-hero-v2.webp（16:10，与画布比例几乎一致），
- * 在画布上做「呼吸缩放 + 横向缓移 + 随伞位视差」，复刻首页那个会动的墨色山水。
+/* ---------------- 背景 ----------------
+ * 画布背景保持透明，直接透出全局 InkBackdrop（App.vue 挂载的主页同款
+ * 动态水墨山水 + 飘落花瓣），游戏画布只画雨、伞与轻量氛围层。
  */
-const HERO_SRC = '/ink-hero-v2.webp'
-let heroImg = null
-let heroReady = false
 
 const WATER_Y_RATIO = 0.9
 
@@ -338,31 +327,7 @@ function update(dt) {
 
 /** 氛围更新（暂停时也继续，让画面有生命感） */
 function updateAmbient(dt, t) {
-  // 重力视差缓动：不瞬移，约 180ms 的跟随迟滞，松手/移出后缓缓回中
-  const k = 1 - Math.exp(-dt * 5.5)
-  gaze.x += (gaze.tx - gaze.x) * k
-  gaze.y += (gaze.ty - gaze.y) * k
-  for (const m of mists) {
-    m.x += m.spd * dt
-    if (m.x - m.r > W) m.x = -m.r
-  }
-  // 流云横掠：到右边就换一条高度重新从左飘出
   if (!reducedMotion) {
-    for (const c of clouds) {
-      c.x += c.spd * dt
-      if (c.x - c.w > W) {
-        c.x = -c.w
-        c.y = rand(H * 0.18, H * 0.72)
-      }
-    }
-    for (const b of birds) {
-      b.x += b.spd * dt
-      b.y += Math.sin(t * 0.00055 + b.ph) * 5 * dt
-      if (b.x > W + 80) {
-        b.x = -80
-        b.y = rand(H * 0.12, H * 0.38)
-      }
-    }
     // 背景雨丝：斜落，出画就从顶部重新飘下
     for (const d of drizzle) {
       d.y += d.spd * dt
@@ -384,162 +349,24 @@ function updateAmbient(dt, t) {
 }
 
 /* ---------------- 绘制 ---------------- */
+/**
+ * 背景：画布本身保持透明 —— 全局 InkBackdrop（主页同款动态水墨山水 + 飘落花瓣）
+ * 直接透过画布显示，云雾流动、竹枝摇曳、孤舟轻晃、花瓣飘落全部来自那一层。
+ * 这里只补游戏需要的轻量氛围：疾雨暗调、顶部天光、水面线、背景雨丝。
+ */
 function drawBackdrop(t) {
-  const stormy = mode.value === 'storm'
+  /* 透明底必须每帧清屏：以前铺满整幅不透明底图时天然「擦干净」了，
+   * 现在若不 clear，暗角/天光这些半透明层会一帧帧叠加（画面越画越黑）。 */
+  ctx.clearRect(0, 0, W, H)
 
-  /* 重力视差源：指针（鼠标/触屏）动过就跟指针，纯键盘玩家退回跟伞；
-   * 取值 -1..1，背景各层统一乘以各自幅度、方向取反（指针往右、背景往左，与首页一致）。 */
-  const parX = reducedMotion || !W ? 0 : (gaze.seen ? gaze.x : clamp((umb.x / W) * 2 - 1, -1, 1))
-  const parY = reducedMotion || !H ? 0 : (gaze.seen ? gaze.y : 0)
+  // 疾雨暗调由 .storm-veil 负责（CSS 渐隐纱层，不会在透明背景上留下硬边）
 
-  if (heroReady && heroImg) {
-    /* ===== 首页同款水墨横幅（动态：呼吸缩放 + 横向缓移 + 重力视差） =====
-     * 强度按「明显一点」调过：一眼能看出背景是活的，但雨滴依旧是主角。
-     */
-    const still = reducedMotion // 系统「减少动态效果」时只定格，不漂移
-    const breathe = still ? 1.07 : 1.075 + Math.sin(t * 0.00018) * 0.022
-    const driftX = still ? 0 : Math.sin(t * 0.00009) * 26
-    const driftY = still ? 0 : Math.sin(t * 0.00013) * 12
-    const iw = heroImg.naturalWidth || 1600
-    const ih = heroImg.naturalHeight || 991
-    /* 竖屏（手机 4:5）不硬套 cover：按宽度整幅入画（立轴感），
-     * 亭子、仙鹤、山峦都看得到；上下空出来的地方用宣纸渐层接住，
-     * 接缝再羽化，不硬切。横屏（桌面 16:10）与图片比例几乎一致，直接 cover 铺满。 */
-    const portrait = W / H < 1.2
-    /* 竖版额外放大 6%：立轴仍是整幅入画，只是给重力视差留出左右余量，
-     * 否则平移会让画面边缘露出纸底（横版本来就是 cover，余量足够）。 */
-    const zoom = portrait ? 1.06 : 1
-    const scale = (portrait ? W / iw : Math.max(W / iw, H / ih)) * breathe * zoom
-    const dw = iw * scale
-    const dh = ih * scale
-    /* 位移一律夹在「图片比画布大出的余量」内，任何比例都不会露边 */
-    const slackX = Math.max(0, (dw - W) / 2)
-    const slackY = Math.max(0, (dh - H) / 2)
-    const dx = (W - dw) / 2 + clamp(driftX - parX * 30, -slackX, slackX)
-    const dy = (H - dh) / 2 + clamp(driftY - parY * 16, -slackY, slackY)
-
-    if (portrait) {
-      // 纸底：上淡天光、下淡水面，颜色取自横幅上下边缘
-      const paper = ctx.createLinearGradient(0, 0, 0, H)
-      paper.addColorStop(0, '#f4efe1')
-      paper.addColorStop(0.5, '#edeee0')
-      paper.addColorStop(1, '#dfeae4')
-      ctx.fillStyle = paper
-      ctx.fillRect(0, 0, W, H)
-    }
-
-    ctx.drawImage(heroImg, dx, dy, dw, dh)
-
-    if (portrait) {
-      // 上下接缝羽化：让横幅边缘化进纸面
-      const fade = Math.min(dh * 0.28, 96)
-      const top = ctx.createLinearGradient(0, dy, 0, dy + fade)
-      top.addColorStop(0, 'rgba(244, 239, 225, 1)')
-      top.addColorStop(1, 'rgba(244, 239, 225, 0)')
-      ctx.fillStyle = top
-      ctx.fillRect(0, dy, W, fade)
-      const bot = ctx.createLinearGradient(0, dy + dh - fade, 0, dy + dh)
-      bot.addColorStop(0, 'rgba(223, 234, 228, 0)')
-      bot.addColorStop(1, 'rgba(223, 234, 228, 1)')
-      ctx.fillStyle = bot
-      ctx.fillRect(0, dy + dh - fade, W, fade)
-    }
-
-    // 纸感柔光：把墨色压淡一点，保证雨珠 / 飞花在画面上读得清
-    ctx.fillStyle = stormy ? 'rgba(40, 62, 57, 0.34)' : 'rgba(246, 242, 231, 0.20)'
-    ctx.fillRect(0, 0, W, H)
-
-    // 顶部天光，让 HUD 那一行更透气
-    const sun = ctx.createLinearGradient(0, 0, 0, H * 0.34)
-    sun.addColorStop(0, 'rgba(251, 248, 238, 0.62)')
-    sun.addColorStop(1, 'rgba(251, 248, 238, 0)')
-    ctx.fillStyle = sun
-    ctx.fillRect(0, 0, W, H * 0.34)
-  } else {
-    /* 图片未就绪时的兜底：宣纸渐层 */
-    const sky = ctx.createLinearGradient(0, 0, 0, H)
-    if (stormy) {
-      sky.addColorStop(0, '#dfe6e0')
-      sky.addColorStop(1, '#ded6c2')
-    } else {
-      sky.addColorStop(0, '#eef4ee')
-      sky.addColorStop(1, '#e9e2cd')
-    }
-    ctx.fillStyle = sky
-    ctx.fillRect(0, 0, W, H)
-
-    // 淡月晕（右上，呼吸）
-    const mx = W * 0.8
-    const my = H * 0.15
-    const mr = Math.min(W, H) * 0.12
-    const breathe = 0.5 + 0.5 * Math.sin(t * 0.0006)
-    const mg = ctx.createRadialGradient(mx, my, 0, mx, my, mr * (1 + breathe * 0.06))
-    mg.addColorStop(0, 'rgba(255,250,235,0.5)')
-    mg.addColorStop(0.5, 'rgba(245,240,225,0.16)')
-    mg.addColorStop(1, 'rgba(245,240,225,0)')
-    ctx.fillStyle = mg
-    ctx.beginPath()
-    ctx.arc(mx, my, mr, 0, Math.PI * 2)
-    ctx.fill()
-
-    // 远山（两层水墨）
-    drawMountains(0.62, '#8fbdb5', 0.22, H * 0.42, 1)
-    drawMountains(0.42, '#3d504b', 0.16, H * 0.55, 2)
-  }
-
-  /* ===== 以下为首页底层 InkBackdrop 那套效果，移植到画布上，同样吃重力视差 ===== */
-
-  // ---- 山腰云雾带：三层不同速度反向飘动（对应 .fog-a/b/c，34/42/50s 交替） ----
-  drawFogBands(t, parX)
-
-  // ---- 临水的竹枝、芦苇：随风轻摆（对应 .bamboo-sway / .reed-sway） ----
-  drawBamboo(t, parX)
-  drawReeds(t, parX)
-
-  // 流云：横贯画面的薄雾带，缓慢飘过（最直观的「动态」）
-  for (const c of clouds) {
-    ctx.save()
-    ctx.translate(c.x + c.w / 2 - parX * 10, c.y)
-    ctx.scale(1, c.h / (c.w / 2))
-    const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, c.w / 2)
-    cg.addColorStop(0, `rgba(247, 245, 236, ${c.a})`)
-    cg.addColorStop(0.55, `rgba(238, 244, 240, ${c.a * 0.6})`)
-    cg.addColorStop(1, 'rgba(238, 244, 240, 0)')
-    ctx.fillStyle = cg
-    ctx.beginPath()
-    ctx.arc(0, 0, c.w / 2, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-  }
-
-  // 墨鸟：两只慢慢横掠天边（扇翅）
-  if (!reducedMotion) {
-    ctx.save()
-    ctx.strokeStyle = 'rgba(52, 72, 67, 0.62)'
-    ctx.lineCap = 'round'
-    for (const b of birds) {
-      const flap = Math.sin(t * 0.007 + b.ph)
-      const s = 9 * b.s
-      ctx.lineWidth = 1.3 * b.s
-      ctx.beginPath()
-      ctx.moveTo(b.x - s, b.y - flap * s * 0.25)
-      ctx.quadraticCurveTo(b.x - s * 0.45, b.y - flap * s * 0.85, b.x, b.y)
-      ctx.quadraticCurveTo(b.x + s * 0.45, b.y - flap * s * 0.85, b.x + s, b.y - flap * s * 0.25)
-      ctx.stroke()
-    }
-    ctx.restore()
-  }
-
-  // 烟雾团（与首页同款云雾流动，让底图一直在「动」）
-  for (const m of mists) {
-    const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r)
-    g.addColorStop(0, 'rgba(226, 238, 234, 0.42)')
-    g.addColorStop(1, 'rgba(226, 238, 234, 0)')
-    ctx.fillStyle = g
-    ctx.beginPath()
-    ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2)
-    ctx.fill()
-  }
+  // 顶部天光，让 HUD 那一行更透气
+  const sun = ctx.createLinearGradient(0, 0, 0, H * 0.34)
+  sun.addColorStop(0, 'rgba(251, 248, 238, 0.34)')
+  sun.addColorStop(1, 'rgba(251, 248, 238, 0)')
+  ctx.fillStyle = sun
+  ctx.fillRect(0, 0, W, H * 0.34)
 
   // 水面：淡一些的水平线，仍作为「雨滴落水」的位置提示
   const wy = waterY()
@@ -572,145 +399,6 @@ function drawBackdrop(t) {
     }
     ctx.restore()
   }
-}
-
-function drawMountains(ampRatio, color, alpha, baseY, seed) {
-  ctx.save()
-  ctx.globalAlpha = alpha
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.moveTo(0, H)
-  const n = 5 + seed
-  for (let i = 0; i <= n; i++) {
-    const x = (W / n) * i
-    const peak = baseY - Math.abs(Math.sin(i * (1.7 + seed * 0.37) + seed)) * H * ampRatio * 0.5
-    ctx.quadraticCurveTo(x - W / n / 2, baseY, x, peak)
-  }
-  ctx.lineTo(W, H)
-  ctx.closePath()
-  ctx.fill()
-  ctx.restore()
-}
-
-/* ---------------- 首页 InkBackdrop 效果的画布移植 ---------------- */
-
-/** 山腰云雾带：三层椭圆雾带，速度与方向交替（对应首页 .fog-a/b/c） */
-function drawFogBands(t, par) {
-  if (reducedMotion) {
-    // 定格版：静态三条，保留层次
-    const bands = [
-      { y: 0.62, rx: 0.46, ry: 0.05, a: 0.5 },
-      { y: 0.7, rx: 0.52, ry: 0.045, a: 0.44 },
-      { y: 0.78, rx: 0.56, ry: 0.04, a: 0.38 },
-    ]
-    for (const b of bands) {
-      const g = ctx.createRadialGradient(W / 2, H * b.y, 0, W / 2, H * b.y, W * b.rx)
-      g.addColorStop(0, `rgba(246, 248, 241, ${b.a})`)
-      g.addColorStop(1, 'rgba(246, 248, 241, 0)')
-      ctx.save()
-      ctx.translate(W / 2, H * b.y)
-      ctx.scale(1, (H * b.ry) / (W * b.rx))
-      ctx.fillStyle = g
-      ctx.beginPath()
-      ctx.arc(0, 0, W * b.rx, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.restore()
-    }
-    return
-  }
-  // 三层：速度不同、方向交替，像真雾一样互相穿过
-  const bands = [
-    { y: 0.6, rx: 0.44, ry: 0.055, a: 0.48, sx: 52, sy: -6, p: 34000, dir: 1 },
-    { y: 0.69, rx: 0.5, ry: 0.05, a: 0.42, sx: -42, sy: 4, p: 42000, dir: -1 },
-    { y: 0.77, rx: 0.55, ry: 0.042, a: 0.36, sx: 44, sy: -3, p: 50000, dir: 1 },
-  ]
-  for (const b of bands) {
-    // ease-in-out alternate ≈ 三角波的平滑版
-    const k = 0.5 - 0.5 * Math.cos((t / b.p) * Math.PI * 2)
-    const ox = b.sx * (k * 2 - 1) * b.dir - par * 14
-    const oy = b.sy * (k * 2 - 1) * b.dir
-    const cx = W / 2 + ox
-    const cy = H * b.y + oy
-    ctx.save()
-    ctx.translate(cx, cy)
-    ctx.scale(1, (H * b.ry) / (W * b.rx))
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, W * b.rx)
-    g.addColorStop(0, `rgba(247, 249, 242, ${b.a})`)
-    g.addColorStop(0.6, `rgba(240, 246, 240, ${b.a * 0.55})`)
-    g.addColorStop(1, 'rgba(240, 246, 240, 0)')
-    ctx.fillStyle = g
-    ctx.beginPath()
-    ctx.arc(0, 0, W * b.rx, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-  }
-}
-
-/** 左侧竹枝：从画外斜伸进画面，随风轻摆 */
-function drawBamboo(t, par) {
-  const sway = reducedMotion ? 0 : Math.sin(t * 0.0009) * 0.045
-  const bx = -W * 0.03 - par * 22
-  ctx.save()
-  ctx.translate(bx, H * 0.16)
-  ctx.rotate(-0.32 + sway)
-
-  // 主枝
-  ctx.strokeStyle = 'rgba(96, 124, 108, 0.5)'
-  ctx.lineWidth = 2.2
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(0, 0)
-  ctx.quadraticCurveTo(W * 0.06, H * 0.28, W * 0.05, H * 0.62)
-  ctx.stroke()
-
-  // 竹节 + 侧叶
-  const leaf = (x, y, ang, len, alpha) => {
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.rotate(ang + sway * 1.6)
-    ctx.fillStyle = `rgba(104, 134, 116, ${alpha})`
-    ctx.beginPath()
-    ctx.moveTo(0, 0)
-    ctx.quadraticCurveTo(len * 0.55, -len * 0.22, len, 0)
-    ctx.quadraticCurveTo(len * 0.55, len * 0.16, 0, 0)
-    ctx.fill()
-    ctx.restore()
-  }
-  const nodes = [0.2, 0.36, 0.52]
-  for (let i = 0; i < nodes.length; i++) {
-    const ny = H * 0.16 + nodes[i] * H * 0.46
-    const nx = W * 0.055 + i * 2
-    ctx.strokeStyle = 'rgba(90, 118, 102, 0.4)'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.moveTo(nx - 7, ny)
-    ctx.lineTo(nx + 7, ny)
-    ctx.stroke()
-    leaf(nx + 4, ny, -0.25 + i * 0.12, 52 - i * 6, 0.42)
-    leaf(nx + 4, ny, 0.5 - i * 0.1, 40 - i * 4, 0.32)
-  }
-  ctx.restore()
-}
-
-/** 左下芦苇：细长叶随水风摆动 */
-function drawReeds(t, par) {
-  const wind = reducedMotion ? 0 : Math.sin(t * 0.0013) * 0.06
-  ctx.save()
-  ctx.translate(-par * 16, 0)
-  for (let i = 0; i < 3; i++) {
-    const x = W * (0.88 + i * 0.045)
-    const baseY = H * 0.99
-    const tipY = H * (0.72 + i * 0.03)
-    const bend = 18 + i * 6 + wind * 260
-    ctx.strokeStyle = `rgba(92, 120, 104, ${0.34 - i * 0.06})`
-    ctx.lineWidth = 1.4
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(x, baseY)
-    ctx.quadraticCurveTo(x + bend * 0.4, (baseY + tipY) / 2, x + bend, tipY)
-    ctx.stroke()
-  }
-  ctx.restore()
 }
 
 function drawDrop(d) {
@@ -1065,18 +753,7 @@ function onPointer(e) {
   if (!el) return
   const rect = el.getBoundingClientRect()
   const cx = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left
-  const cy = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top
   umb.targetX = clamp(cx, umb.hw, W - umb.hw)
-  // 重力视差目标：指针在哪，背景就往反方向「跟」过去（鼠标/触屏同一入口）
-  gaze.tx = W ? clamp((cx / W) * 2 - 1, -1, 1) : 0
-  gaze.ty = H ? clamp((cy / H) * 2 - 1, -1, 1) : 0
-  gaze.seen = true
-}
-
-function onPointerOut() {
-  // 指针离开画布：视差缓缓回中（与首页 hero 的 mouseleave 行为一致）
-  gaze.tx = 0
-  gaze.ty = 0
 }
 
 function onKey(e, down) {
@@ -1231,48 +908,12 @@ onMounted(() => {
   resize()
   loadBest()
 
-  /* 首页同款水墨横幅（失败则保持兜底宣纸底，不影响游戏） */
-  heroImg = new Image()
-  heroImg.onload = () => { heroReady = true }
-  heroImg.onerror = () => { heroReady = false }
-  heroImg.src = HERO_SRC
-
   try {
     reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   } catch {
     reducedMotion = false
   }
 
-  // 初始化烟雾团
-  for (let i = 0; i < 4; i++) {
-    mists.push({
-      x: rand(0, W),
-      y: rand(H * 0.2, H * 0.7),
-      r: rand(60, 140),
-      spd: rand(6, 16),
-    })
-  }
-  // 初始化流云：三条不同速度的薄雾带
-  for (let i = 0; i < 3; i++) {
-    clouds.push({
-      x: rand(-W * 0.6, W * 0.8),
-      y: rand(H * 0.16, H * 0.7),
-      w: rand(W * 0.5, W * 0.95),
-      h: rand(H * 0.1, H * 0.2),
-      spd: rand(5, 12),
-      a: rand(0.18, 0.32),
-    })
-  }
-  // 初始化墨鸟：从画面外慢慢掠过
-  for (let i = 0; i < 2; i++) {
-    birds.push({
-      x: rand(-W * 0.2, W),
-      y: rand(H * 0.12, H * 0.38),
-      spd: rand(13, 21),
-      ph: rand(0, Math.PI * 2),
-      s: rand(0.8, 1.3),
-    })
-  }
   // 初始化背景雨丝：小屏减半，避免压性能
   const dn = W < 720 ? 12 : 22
   for (let i = 0; i < dn; i++) {
@@ -1307,12 +948,10 @@ onMounted(() => {
     if (document.hidden && started.value && !paused.value && !ended.value) paused.value = true
   }
 
-  // 监听挂在外层 canvas-wrap：开局遮罩、暂停/结算面板上移动鼠标时，背景也会跟着动
+  // 监听挂在外层 canvas-wrap：开局遮罩、暂停/结算面板上也能控制伞
   const stage = wrap.value || cvs.value
   stage.addEventListener('mousemove', onPointer)
   stage.addEventListener('touchmove', onPointer, { passive: true })
-  stage.addEventListener('mouseleave', onPointerOut)
-  stage.addEventListener('touchend', onPointerOut, { passive: true })
   window.addEventListener('keydown', kd)
   window.addEventListener('keyup', ku)
   document.addEventListener('visibilitychange', onVis)
@@ -1366,6 +1005,8 @@ onBeforeUnmount(() => {
 
       <div ref="wrap" class="canvas-wrap">
         <canvas ref="cvs"></canvas>
+        <!-- 疾雨暗调：柔和渐隐的纱层（不画在画布上，避免出现硬边「黑窗」） -->
+        <div class="storm-veil" :class="{ on: mode === 'storm' }"></div>
 
         <!-- 开局遮罩 -->
         <div v-if="!started" class="overlay">
@@ -1542,6 +1183,10 @@ onBeforeUnmount(() => {
 .rain-stage {
   width: 100%;
   padding: 20px 20px 22px;
+  /* 掀开 card 近乎不透光的纸底与毛玻璃：只留极薄一层纱，
+   * 让全局 InkBackdrop（主页同款动态山水 + 花瓣）透进整个游戏面板 */
+  background: rgba(246, 243, 234, 0.10);
+  backdrop-filter: none;
 }
 
 .hud {
@@ -1589,8 +1234,8 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(201, 163, 92, 0.5);
   border-radius: 4px;
   overflow: hidden;
-  /* 底色与首页宣纸一致：底图加载前不闪白 */
-  background: #ece9db;
+  /* 透明底：画布后方就是全局动态水墨背景（与主页同层、同步流动） */
+  background: transparent;
   box-shadow: inset 0 0 40px rgba(201, 163, 92, 0.08);
   touch-action: none;
   cursor: none;
@@ -1599,6 +1244,25 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* 疾雨暗调：中心浓、边缘渐隐，压在画布之上、遮罩之下 */
+.storm-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+  background: radial-gradient(
+    115% 85% at 50% 42%,
+    rgba(40, 62, 57, 0.3) 0%,
+    rgba(40, 62, 57, 0.26) 58%,
+    rgba(40, 62, 57, 0.04) 100%
+  );
+}
+.storm-veil.on {
+  opacity: 1;
 }
 
 /* 遮罩层 */
