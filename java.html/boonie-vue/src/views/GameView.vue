@@ -107,6 +107,8 @@ const floats = []
 const toasts = []
 /** 伞 */
 const umb = { x: 0, targetX: 0, hw: 80, ch: 34, tilt: 0 }
+/** 重力视差：指针在画布上的归一化位置（-1..1），背景被指针「牵」着反向缓动（与首页 hero-banner 同款手感） */
+const gaze = { x: 0, y: 0, tx: 0, ty: 0, seen: false }
 /** 烟雾团 */
 const mists = []
 /** 流云（横贯画面的薄雾带，让底图一直在动） */
@@ -336,6 +338,10 @@ function update(dt) {
 
 /** 氛围更新（暂停时也继续，让画面有生命感） */
 function updateAmbient(dt, t) {
+  // 重力视差缓动：不瞬移，约 180ms 的跟随迟滞，松手/移出后缓缓回中
+  const k = 1 - Math.exp(-dt * 5.5)
+  gaze.x += (gaze.tx - gaze.x) * k
+  gaze.y += (gaze.ty - gaze.y) * k
   for (const m of mists) {
     m.x += m.spd * dt
     if (m.x - m.r > W) m.x = -m.r
@@ -381,27 +387,36 @@ function updateAmbient(dt, t) {
 function drawBackdrop(t) {
   const stormy = mode.value === 'storm'
 
+  /* 重力视差源：指针（鼠标/触屏）动过就跟指针，纯键盘玩家退回跟伞；
+   * 取值 -1..1，背景各层统一乘以各自幅度、方向取反（指针往右、背景往左，与首页一致）。 */
+  const parX = reducedMotion || !W ? 0 : (gaze.seen ? gaze.x : clamp((umb.x / W) * 2 - 1, -1, 1))
+  const parY = reducedMotion || !H ? 0 : (gaze.seen ? gaze.y : 0)
+
   if (heroReady && heroImg) {
-    /* ===== 首页同款水墨横幅（动态：呼吸缩放 + 横向缓移 + 随伞视差） =====
+    /* ===== 首页同款水墨横幅（动态：呼吸缩放 + 横向缓移 + 重力视差） =====
      * 强度按「明显一点」调过：一眼能看出背景是活的，但雨滴依旧是主角。
      */
     const still = reducedMotion // 系统「减少动态效果」时只定格，不漂移
     const breathe = still ? 1.07 : 1.075 + Math.sin(t * 0.00018) * 0.022
     const driftX = still ? 0 : Math.sin(t * 0.00009) * 26
     const driftY = still ? 0 : Math.sin(t * 0.00013) * 12
-    // 伞在左右移动时底图反向位移（与首页鼠标视差同一逻辑，这里由伞位驱动）
-    const par = still || !W ? 0 : clamp((umb.x / W) * 2 - 1, -1, 1)
     const iw = heroImg.naturalWidth || 1600
     const ih = heroImg.naturalHeight || 991
     /* 竖屏（手机 4:5）不硬套 cover：按宽度整幅入画（立轴感），
      * 亭子、仙鹤、山峦都看得到；上下空出来的地方用宣纸渐层接住，
      * 接缝再羽化，不硬切。横屏（桌面 16:10）与图片比例几乎一致，直接 cover 铺满。 */
     const portrait = W / H < 1.2
-    const scale = (portrait ? W / iw : Math.max(W / iw, H / ih)) * breathe
+    /* 竖版额外放大 6%：立轴仍是整幅入画，只是给重力视差留出左右余量，
+     * 否则平移会让画面边缘露出纸底（横版本来就是 cover，余量足够）。 */
+    const zoom = portrait ? 1.06 : 1
+    const scale = (portrait ? W / iw : Math.max(W / iw, H / ih)) * breathe * zoom
     const dw = iw * scale
     const dh = ih * scale
-    const dx = (W - dw) / 2 + driftX - par * 34
-    const dy = (H - dh) / 2 + driftY
+    /* 位移一律夹在「图片比画布大出的余量」内，任何比例都不会露边 */
+    const slackX = Math.max(0, (dw - W) / 2)
+    const slackY = Math.max(0, (dh - H) / 2)
+    const dx = (W - dw) / 2 + clamp(driftX - parX * 30, -slackX, slackX)
+    const dy = (H - dh) / 2 + clamp(driftY - parY * 16, -slackY, slackY)
 
     if (portrait) {
       // 纸底：上淡天光、下淡水面，颜色取自横幅上下边缘
@@ -472,21 +487,19 @@ function drawBackdrop(t) {
     drawMountains(0.42, '#3d504b', 0.16, H * 0.55, 2)
   }
 
-  /* ===== 以下为首页底层 InkBackdrop 那套效果，移植到画布上 ===== */
-  const par = reducedMotion || !W ? 0 : clamp((umb.x / W) * 2 - 1, -1, 1)
-  const parY = reducedMotion || !H ? 0 : clamp((H / 2 - umb.ch) / H, 0, 1) - 0.5
+  /* ===== 以下为首页底层 InkBackdrop 那套效果，移植到画布上，同样吃重力视差 ===== */
 
   // ---- 山腰云雾带：三层不同速度反向飘动（对应 .fog-a/b/c，34/42/50s 交替） ----
-  drawFogBands(t, par)
+  drawFogBands(t, parX)
 
   // ---- 临水的竹枝、芦苇：随风轻摆（对应 .bamboo-sway / .reed-sway） ----
-  drawBamboo(t, par)
-  drawReeds(t, par)
+  drawBamboo(t, parX)
+  drawReeds(t, parX)
 
   // 流云：横贯画面的薄雾带，缓慢飘过（最直观的「动态」）
   for (const c of clouds) {
     ctx.save()
-    ctx.translate(c.x + c.w / 2 - par * 10, c.y)
+    ctx.translate(c.x + c.w / 2 - parX * 10, c.y)
     ctx.scale(1, c.h / (c.w / 2))
     const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, c.w / 2)
     cg.addColorStop(0, `rgba(247, 245, 236, ${c.a})`)
@@ -1048,9 +1061,22 @@ function loop(t) {
 const keys = new Set()
 
 function onPointer(e) {
-  const rect = cvs.value.getBoundingClientRect()
+  const el = wrap.value || cvs.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
   const cx = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left
+  const cy = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top
   umb.targetX = clamp(cx, umb.hw, W - umb.hw)
+  // 重力视差目标：指针在哪，背景就往反方向「跟」过去（鼠标/触屏同一入口）
+  gaze.tx = W ? clamp((cx / W) * 2 - 1, -1, 1) : 0
+  gaze.ty = H ? clamp((cy / H) * 2 - 1, -1, 1) : 0
+  gaze.seen = true
+}
+
+function onPointerOut() {
+  // 指针离开画布：视差缓缓回中（与首页 hero 的 mouseleave 行为一致）
+  gaze.tx = 0
+  gaze.ty = 0
 }
 
 function onKey(e, down) {
@@ -1281,8 +1307,12 @@ onMounted(() => {
     if (document.hidden && started.value && !paused.value && !ended.value) paused.value = true
   }
 
-  cvs.value.addEventListener('mousemove', onPointer)
-  cvs.value.addEventListener('touchmove', onPointer, { passive: true })
+  // 监听挂在外层 canvas-wrap：开局遮罩、暂停/结算面板上移动鼠标时，背景也会跟着动
+  const stage = wrap.value || cvs.value
+  stage.addEventListener('mousemove', onPointer)
+  stage.addEventListener('touchmove', onPointer, { passive: true })
+  stage.addEventListener('mouseleave', onPointerOut)
+  stage.addEventListener('touchend', onPointerOut, { passive: true })
   window.addEventListener('keydown', kd)
   window.addEventListener('keyup', ku)
   document.addEventListener('visibilitychange', onVis)
