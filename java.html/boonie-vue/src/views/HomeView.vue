@@ -17,6 +17,7 @@ import { useUserStore } from '@/stores/user'
 import { useReveal } from '@/composables/useReveal'
 import {search, fetchHome, fetchStats, fetchPoems, submitPoem, fetchPoemCorpus} from '@/api/search'
 import {generatePoemFrom} from '@/utils/poemGen'
+import { cardCover } from '@/utils/cardCover'
 import InkMotif from '@/components/InkMotif.vue'
 
 const router = useRouter()
@@ -539,6 +540,9 @@ onBeforeUnmount(() => {
           <span class="hcard-corner tr"></span>
           <span class="hcard-corner bl"></span>
           <span class="hcard-corner br"></span>
+          <div v-if="cardCover(item)" class="hcard-cover">
+            <img :src="cardCover(item)" :alt="item.title" loading="lazy" />
+          </div>
           <InkMotif :cat="item.category" class="hcard-motif" />
           <div class="hcard-ic">{{ item.ic }}</div>
           <h3 class="hcard-title">{{ item.title }}</h3>
@@ -686,6 +690,9 @@ onBeforeUnmount(() => {
           <span class="hcard-corner tr"></span>
           <span class="hcard-corner bl"></span>
           <span class="hcard-corner br"></span>
+          <div v-if="cardCover(item)" class="hcard-cover">
+            <img :src="cardCover(item)" :alt="item.title" loading="lazy" />
+          </div>
           <InkMotif :cat="item.category" class="hcard-motif" />
           <div class="hcard-ic">{{ item.ic }}</div>
           <h3 class="hcard-title">{{ item.title }}</h3>
@@ -1137,6 +1144,33 @@ onBeforeUnmount(() => {
 .hcard:hover .hcard-motif {
   opacity: 0.22;
   transform: rotate(-4deg) scale(1.05);
+}
+
+/* 卡片封面：动漫水墨插画，顶部铺满，向下柔和过渡到底色 */
+.hcard-cover {
+  position: relative;
+  height: 138px;
+  margin: -28px -24px 18px;
+  overflow: hidden;
+  background: rgba(240, 238, 228, 0.6);
+}
+.hcard-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.5s ease;
+}
+.hcard:hover .hcard-cover img {
+  transform: scale(1.07);
+}
+.hcard-cover::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 42%;
+  background: linear-gradient(to bottom, transparent, rgba(244, 242, 233, 0.92));
+  pointer-events: none;
 }
 
 .hcard-corner {

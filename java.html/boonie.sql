@@ -11,7 +11,7 @@
  Target Server Version : 80039 (8.0.39)
  File Encoding         : 65001
 
- Date: 04/11/2026 09:46:26
+ Date: 25/11/2026 09:54:57
 */
 
 SET NAMES utf8mb4;
@@ -30,13 +30,13 @@ CREATE TABLE `admin_user`  (
   `updated_at` datetime NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `uk_account`(`account` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 8 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '鍚庡彴绠＄悊鍛樿〃' ROW_FORMAT = DYNAMIC;
+) ENGINE = InnoDB AUTO_INCREMENT = 9 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '鍚庡彴绠＄悊鍛樿〃' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Records of admin_user
 -- ----------------------------
 INSERT INTO `admin_user` VALUES (1, '314573', '$2a$10$Ufc93A8HLepLWO/fPtrKdut0AVfUPi3MI0umjFA4nK1w/YQp7.aiG', 'admin314573', '2026-10-23 16:50:01', '2026-10-23 16:50:01');
-INSERT INTO `admin_user` VALUES (2, 'admin@boonie.com', '$2a$10$HyBlTz88k0zk1yrXj/ZR9eAnnV5HxArOEU8JTgZlKRw4wW3iRXmTe', '阁主', '2026-10-28 08:59:05', '2026-10-30 16:29:07');
+INSERT INTO `admin_user` VALUES (2, 'admin@boonie.com', '$2a$10$UOE2Gojw6Sr44LBTJTDCNu0q5hGrL4Y4fQd9oaYk.5R3ZN2W6YP6G', '阁主', '2026-10-28 08:59:05', '2026-11-25 09:16:08');
 
 -- ----------------------------
 -- Table structure for app_category
@@ -142,7 +142,7 @@ CREATE TABLE `app_poem`  (
   `created_at` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '留句时间',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_created`(`created_at` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 14 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '众声诗笺·访客留句' ROW_FORMAT = Dynamic;
+) ENGINE = InnoDB AUTO_INCREMENT = 17 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '众声诗笺·访客留句' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Records of app_poem
@@ -159,6 +159,9 @@ INSERT INTO `app_poem` VALUES (10, '衡山如飞，俯临万物！\n恒山如行
 INSERT INTO `app_poem` VALUES (11, '神虎一跃，威震天地；共此心，共此力！', '神虎', '0:0:0:0:0:0:0:1', '2026-11-04 09:42:53');
 INSERT INTO `app_poem` VALUES (12, '凝瑞气，定山海；山海有灵，天地共生！', '山海', '0:0:0:0:0:0:0:1', '2026-11-04 09:43:11');
 INSERT INTO `app_poem` VALUES (13, '乳虎啸谷，百兽震惶', '寅虎·赤拳', '0:0:0:0:0:0:0:1', '2026-11-04 09:45:31');
+INSERT INTO `app_poem` VALUES (14, '当时明月在，曾照彩云归', '晏几道《临江仙》', NULL, '2026-11-25 07:16:08');
+INSERT INTO `app_poem` VALUES (15, '山中何事？松花酿酒，春水煎茶', '张可久《人月圆》', NULL, '2026-11-25 08:16:08');
+INSERT INTO `app_poem` VALUES (16, '晚来天欲雪，能饮一杯无', '白居易《问刘十九》', NULL, '2026-11-25 09:16:08');
 
 -- ----------------------------
 -- Table structure for app_stat
@@ -171,7 +174,7 @@ CREATE TABLE `app_stat`  (
   `updated_at` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `uk_code`(`code` ASC) USING BTREE
-) ENGINE = InnoDB AUTO_INCREMENT = 29 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '站点统计计数' ROW_FORMAT = DYNAMIC;
+) ENGINE = InnoDB AUTO_INCREMENT = 30 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '站点统计计数' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Records of app_stat

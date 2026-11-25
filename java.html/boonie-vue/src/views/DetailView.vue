@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useReveal } from '@/composables/useReveal'
 import { fetchItem } from '@/api/search'
+import { cardCover } from '@/utils/cardCover'
 import InkMotif from '@/components/InkMotif.vue'
 
 const route = useRoute()
@@ -147,6 +148,10 @@ watch(
       <span class="hcard-corner bl"></span>
       <span class="hcard-corner br"></span>
 
+      <div v-if="cardCover(item)" class="detail-cover">
+        <img :src="cardCover(item)" :alt="item.title" />
+      </div>
+
       <header class="detail-head">
         <div class="detail-ic">{{ item.ic }}</div>
         <div class="detail-head-text">
@@ -191,6 +196,9 @@ watch(
           <span class="hcard-corner tr"></span>
           <span class="hcard-corner bl"></span>
           <span class="hcard-corner br"></span>
+          <div v-if="cardCover(r)" class="hcard-cover">
+            <img :src="cardCover(r)" :alt="r.title" loading="lazy" />
+          </div>
           <InkMotif :cat="r.category" class="hcard-motif" />
           <div class="hcard-ic">{{ r.ic }}</div>
           <h3 class="hcard-title">{{ r.title }}</h3>
@@ -352,6 +360,30 @@ watch(
   background: url('/umbrella-ink.webp') center / 132% no-repeat;
   opacity: 0.13;
   transform: rotate(14deg);
+  pointer-events: none;
+}
+
+/* 条目封面：图片宽度贴合正文内容区边距、完整显示主体，底部渐变虚化 AI 水印 */
+.detail-cover {
+  position: relative;
+  width: 100%;
+  margin: 0 0 30px;
+  overflow: hidden;
+  border: 1px solid rgba(201, 163, 92, 0.4);
+  border-radius: 4px;
+  background: rgba(240, 238, 228, 0.6);
+}
+.detail-cover img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.detail-cover::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 22%;
+  background: linear-gradient(to bottom, transparent, rgba(244, 242, 233, 0.96));
   pointer-events: none;
 }
 
@@ -564,6 +596,33 @@ watch(
 .hcard:hover::after {
   opacity: 1;
 }
+/* 相关卡片封面（与首页一致，负边距抵消本页 padding） */
+.hcard-cover {
+  position: relative;
+  height: 132px;
+  margin: -26px -22px 16px;
+  overflow: hidden;
+  background: rgba(240, 238, 228, 0.6);
+}
+.hcard-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.5s ease;
+}
+.hcard:hover .hcard-cover img {
+  transform: scale(1.07);
+}
+.hcard-cover::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 42%;
+  background: linear-gradient(to bottom, transparent, rgba(244, 242, 233, 0.92));
+  pointer-events: none;
+}
+
 /* 水墨母题插画（与首页一致） */
 .hcard-motif {
   position: absolute;
@@ -620,6 +679,7 @@ watch(
 @media (max-width: 640px) {
   .detail-page { padding: 24px 16px 60px; }
   .detail-sheet { padding: 28px 22px 24px; }
+  .detail-cover { margin-bottom: 22px; }
   .detail-head { flex-direction: column; gap: 16px; }
   .detail-title { font-size: 24px; letter-spacing: 5px; text-indent: 5px; }
   .detail-para { font-size: 14.5px; letter-spacing: 1px; }
