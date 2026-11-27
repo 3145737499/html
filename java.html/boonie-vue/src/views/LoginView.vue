@@ -8,7 +8,7 @@
  * 流程：注册成功 → 不直接登录，跳回登录页并预填注册账号 → 输入密码登录 → 进入主页
  * 游客免注册：点「游客免注册·直接入阁」→ 用演示账号 demo@boonie.com 一键登录 → 直接进主页（不经过注册/登录页）
  */
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 
 import { useUserStore } from '@/stores/user'
@@ -104,6 +104,52 @@ onMounted(() => {
   }
   // 启动即探测后端连通性：别人打不开时能立刻看到原因，而不是笼统的「服务异常」
   checkBackend()
+  initPortraitMotion()
+})
+
+/* ---------------- 立绘动态效果：鼠标视差 + 雨丝 ---------------- */
+let heroImgEl = null
+let stageEl = null
+function onStageMove(e) {
+  if (!heroImgEl || !stageEl) return
+  const r = stageEl.getBoundingClientRect()
+  const x = (e.clientX - r.left) / r.width - 0.5
+  const y = (e.clientY - r.top) / r.height - 0.5
+  // 只改 transform，不动 animation，避免入场/呼吸动画被重置导致闪烁
+  heroImgEl.style.transform = `translate(${x * -14}px, ${y * -9}px)`
+}
+function onStageLeave() {
+  if (!heroImgEl) return
+  heroImgEl.style.transform = ''
+}
+function initPortraitMotion() {
+  stageEl = document.querySelector('.login-stage')
+  heroImgEl = document.querySelector('.portrait-parallax')
+  if (stageEl && heroImgEl) {
+    stageEl.addEventListener('mousemove', onStageMove)
+    stageEl.addEventListener('mouseleave', onStageLeave)
+  }
+  // 立绘上的雨丝（烟雨点题，与首页同款）
+  const rainEl = document.querySelector('.portrait-rain')
+  if (rainEl) {
+    const n = window.innerWidth < 768 ? 12 : 20
+    let html = ''
+    for (let i = 0; i < n; i++) {
+      const left = (Math.random() * 100).toFixed(1)
+      const h = Math.round(38 + Math.random() * 52)
+      const op = (0.12 + Math.random() * 0.24).toFixed(2)
+      const dur = (1.2 + Math.random() * 1.5).toFixed(2)
+      const delay = (-Math.random() * 3).toFixed(2)
+      html += `<i class="drop" style="left:${left}%;height:${h}px;opacity:${op};animation:drop-fall ${dur}s linear ${delay}s infinite"></i>`
+    }
+    rainEl.innerHTML = html
+  }
+}
+onBeforeUnmount(() => {
+  if (stageEl) {
+    stageEl.removeEventListener('mousemove', onStageMove)
+    stageEl.removeEventListener('mouseleave', onStageLeave)
+  }
 })
 
 /* ---------------- 图形验证码交互 ---------------- */
@@ -281,7 +327,12 @@ async function guestLogin() {
     <div class="stage">
       <!-- 左：立绘 + 竖排诗题 -->
       <div class="portrait">
-        <img src="/lihengyan.webp" alt="离恨烟" width="1109" height="1920" decoding="async" />
+        <div class="portrait-parallax">
+          <img src="/lihengyan.webp" alt="离恨烟" width="1109" height="1920" decoding="async" />
+        </div>
+        <div class="portrait-mist pm-a"></div>
+        <div class="portrait-mist pm-b"></div>
+        <div class="portrait-rain"></div>
         <div class="verse">烟水茫茫·离恨绵绵 <b>伞落惊鸿</b></div>
       </div>
 
@@ -617,6 +668,58 @@ async function guestLogin() {
   );
   filter: saturate(1.05);
   animation: portrait-in 1.6s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
+/* 视差层：只承担 transform（JS 跟随鼠标），与入场动画分离，避免闪烁 */
+.portrait-parallax {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: transform 0.35s cubic-bezier(0.22, 0.8, 0.3, 1);
+  animation: portrait-breathe 12s ease-in-out infinite alternate;
+  will-change: transform;
+}
+/* 立绘呼吸：仅缓慢明暗，不碰 transform */
+@keyframes portrait-breathe {
+  from { filter: saturate(1.02) brightness(1); }
+  to { filter: saturate(1.1) brightness(1.05); }
+}
+
+/* 立绘上的飘雾（缩小尺寸与漂移幅度） */
+.portrait-mist {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  z-index: 2;
+  pointer-events: none;
+  animation: portrait-mist-drift 20s ease-in-out infinite alternate;
+}
+.portrait-mist.pm-a {
+  width: 340px; height: 340px; background: #a9cdc5; opacity: 0.24;
+  top: -80px; left: -55px;
+}
+.portrait-mist.pm-b {
+  width: 270px; height: 270px; background: #e6d9bd; opacity: 0.17;
+  bottom: -70px; right: 6%; animation-delay: -8s;
+}
+@keyframes portrait-mist-drift {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(40px, 22px) scale(1.1); }
+}
+
+/* 立绘上的雨丝层 */
+.portrait-rain { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.portrait-rain .drop {
+  position: absolute;
+  top: -120px;
+  width: 1.5px;
+  background: linear-gradient(to bottom, transparent, rgba(78, 141, 134, 0.8));
+}
+@keyframes drop-fall {
+  from { transform: rotate(9deg) translateY(-60px); }
+  to { transform: rotate(9deg) translateY(115vh); }
 }
 
 @keyframes portrait-in {
