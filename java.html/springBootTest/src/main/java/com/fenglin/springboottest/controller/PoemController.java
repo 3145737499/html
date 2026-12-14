@@ -2,6 +2,7 @@ package com.fenglin.springboottest.controller;
 
 import com.fenglin.springboottest.common.Result;
 import com.fenglin.springboottest.entity.Poem;
+import com.fenglin.springboottest.service.AuthService;
 import com.fenglin.springboottest.service.PoemService;
 import com.fenglin.springboottest.vo.PoemSubmitDTO;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,6 +46,9 @@ public class PoemController {
 	@Autowired
 	private PoemService poemService;
 
+	@Autowired
+	private AuthService authService;
+
 	@GetMapping("/poems")
 	public Result list(@RequestParam(defaultValue = "1") int page,
 					   @RequestParam(defaultValue = "12") int pageSize) {
@@ -63,15 +67,22 @@ public class PoemController {
 	}
 
 	@PostMapping("/poems")
-	public Result submit(@RequestBody PoemSubmitDTO body, HttpServletRequest request) {
+	public Result submit(@RequestBody PoemSubmitDTO body, HttpServletRequest request,
+						 @org.springframework.web.bind.annotation.RequestHeader(value = "Authorization", required = false) String authorization) {
 		if (!allow(clientIp(request))) {
 			return Result.fail("留句太频繁了，稍后再来");
+		}
+		// 登录用户以令牌账号归属「我的留句」；不信前端传来的 account，避免冒领
+		String account = null;
+		if (authorization != null && authorization.startsWith("Bearer ")) {
+			account = authService.getAccount(authorization.substring(7).trim());
 		}
 		try {
 			Poem p = poemService.submit(
 					body == null ? null : body.getContent(),
 					body == null ? null : body.getSource(),
-					clientIp(request));
+					clientIp(request),
+					account);
 			Map<String, Object> data = new LinkedHashMap<>();
 			data.put("id", p.getId());
 			data.put("content", p.getContent());

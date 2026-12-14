@@ -9,9 +9,10 @@ public interface AuthService {
 
 	/**
 	 * 生成图形验证码
+	 * @param clientIp 客户端 IP（按 IP 限流防刷）
 	 * @return data: { key: 验证码标识, image: base64 图片 }
 	 */
-	Result getCaptcha();
+	Result getCaptcha(String clientIp);
 
 	/**
 	 * 注册账号
@@ -37,10 +38,11 @@ public interface AuthService {
 	Result adminLogin(String account, String password);
 
 	/**
-	 * 登出：使 token 失效
-	 * @param token 登录时发放的 token
+	 * 登出：使 access + refresh 双令牌失效
+	 * @param token 登录时发放的 access token
+	 * @param refreshToken 登录时发放的 refresh token（可为空）
 	 */
-	Result logout(String token);
+	Result logout(String token, String refreshToken);
 
 	/**
 	 * 校验 token 是否有效（后台管理接口鉴权用）
@@ -66,4 +68,11 @@ public interface AuthService {
 	 * @param token 登录时发放的 token
 	 */
 	boolean isAdmin(String token);
+
+	/**
+	 * 用刷新令牌换取新的 access token（access 过期但 refresh 仍有效时调用）
+	 * @param refreshToken 登录时下发的刷新令牌
+	 * @return 成功时 token 为新的 access token，可能同时下发新的 refresh token
+	 */
+	Result refresh(String refreshToken);
 }

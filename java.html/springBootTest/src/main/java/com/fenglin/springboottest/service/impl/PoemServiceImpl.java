@@ -75,13 +75,13 @@ public class PoemServiceImpl implements PoemService {
 	}
 
 	@Override
-	public Poem submit(String content, String source, String ip) {
+	public Poem submit(String content, String source, String ip, String account) {
 		if (content == null) {
 			throw new IllegalArgumentException("诗句不可为空");
 		}
 		content = content.trim();
 		if (content.length() < 2) {
-			throw new IllegalArgumentException("诗句至少两句字（2 字以上）");
+			throw new IllegalArgumentException("诗句至少两个字");
 		}
 		if (content.length() > 200) {
 			throw new IllegalArgumentException("诗句过长，请控制在 200 字以内");
@@ -100,6 +100,7 @@ public class PoemServiceImpl implements PoemService {
 		p.setContent(content);
 		p.setSource(source);
 		p.setIp(ip);
+		if (account != null && !account.isBlank()) p.setAccount(account.trim());
 		p.setCreatedAt(LocalDateTime.now());
 		poemMapper.insert(p);
 		return p;

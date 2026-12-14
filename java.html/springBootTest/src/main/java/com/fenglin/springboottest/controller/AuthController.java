@@ -2,6 +2,7 @@ package com.fenglin.springboottest.controller;
 
 import com.fenglin.springboottest.common.Result;
 import com.fenglin.springboottest.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,9 +18,10 @@ import java.util.Map;
  * 认证接口
  * 约定（与前端 src/api/auth.js 一致）：
  *   GET  /api/auth/captcha   -> { success, message, data: { key, image } }
- *   POST /api/auth/register  body: { account, password, code, captchaKey } -> { success, token, message }
- *   POST /api/auth/login     body: { account, password }            -> { success, token, message, data:account }
- *   POST /api/auth/logout    body: { token }                        -> { success, message }
+ *   POST /api/auth/register  body: { account, password, code, captchaKey } -> { success, token, refreshToken, message }
+ *   POST /api/auth/login     body: { account, password }   -> { success, token, refreshToken, message, data:account }
+ *   POST /api/auth/logout    body: { token, refreshToken } -> { success, message }
+ *   POST /api/auth/refresh   body: { refreshToken }        -> { success, token, refreshToken, data:account }
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -29,8 +31,8 @@ public class AuthController {
 	private AuthService authService;
 
 	@GetMapping("/captcha")
-	public Result captcha() {
-		return authService.getCaptcha();
+	public Result captcha(HttpServletRequest request) {
+		return authService.getCaptcha(clientIp(request));
 	}
 
 	@PostMapping("/register")
@@ -49,7 +51,13 @@ public class AuthController {
 
 	@PostMapping("/logout")
 	public Result logout(@RequestBody Map<String, String> body) {
-		return authService.logout(body.get("token"));
+		return authService.logout(body.get("token"), body.get("refreshToken"));
+	}
+
+	/** 用 refresh token 换新 access token（前端检测到过期时自动调用） */
+	@PostMapping("/refresh")
+	public Result refresh(@RequestBody Map<String, String> body) {
+		return authService.refresh(body.get("refreshToken"));
 	}
 
 	/**
@@ -71,5 +79,15 @@ public class AuthController {
 		Result r = Result.ok("ok");
 		r.setData(data);
 		return r;
+	}
+
+	/** 取客户端 IP（兼容 Vite 代理 / 内网穿透 / Cloudflared） */
+	private String clientIp(HttpServletRequest request) {
+		String xff = request.getHeader("X-Forwarded-For");
+		if (xff != null && !xff.isBlank()) {
+			return xff.split(",")[0].trim();
+		}
+		String ip = request.getRemoteAddr();
+		return ip == null ? "unknown" : ip;
 	}
 }

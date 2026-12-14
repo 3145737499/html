@@ -24,7 +24,8 @@ public interface PoemService {
 
 	/**
 	 * 提交一句诗（含校验与去重）
+	 * @param account 提交账号（可空，登录用户传账号以归属「我的留句」）
 	 * @throws IllegalArgumentException 校验不通过时抛出，由 Controller 收敛为失败提示
 	 */
-	Poem submit(String content, String source, String ip);
+	Poem submit(String content, String source, String ip, String account);
 }

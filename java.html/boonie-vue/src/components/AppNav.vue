@@ -80,6 +80,9 @@ async function onLogout() {
       </RouterLink>
       <RouterLink :to="{ name: 'login' }" :class="{ active: isLogin }">登录</RouterLink>
       <RouterLink v-if="user.isLoggedIn" :to="{ name: 'home' }" :class="{ active: route.name === 'home' }">
+        拾遗
+      </RouterLink>
+      <RouterLink v-if="user.isLoggedIn" :to="{ name: 'profile' }" :class="{ active: route.name === 'profile' }">
         个人中心
       </RouterLink>
       <button v-if="user.isLoggedIn" class="logout" title="退出登录" @click="onLogout">退出</button>

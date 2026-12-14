@@ -78,7 +78,7 @@ async function onSubmit() {
       setMsg(res.message || '登录失败，请稍后再试', 'err')
       return
     }
-    user.login(acc, remember.value, res.token || '')
+    user.login(acc, remember.value, res.token || '', res.refreshToken || '')
     setMsg('登录成功，校验权限中…', 'ok')
     loading.value = false
 

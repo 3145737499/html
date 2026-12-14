@@ -39,6 +39,12 @@ const routes = [
     meta: { title: '伞下听雨 · 离恨烟', nav: 'game' },
   },
   {
+    path: '/profile',
+    name: 'profile',
+    component: () => import('@/views/ProfileView.vue'),
+    meta: { title: '个人中心 · 离恨烟', nav: 'home', requiresAuth: true },
+  },
+  {
     path: '/item/:id',
     name: 'item',
     component: () => import('@/views/DetailView.vue'),

@@ -59,11 +59,35 @@ public class DbInitRunner implements CommandLineRunner {
 					") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='站点统计计数'");
 			stmt.execute("INSERT IGNORE INTO app_stat (`code`, `cnt`) VALUES ('listen_rain', 0)");
 
+			// 实时热搜词计数（持久化，后端重启不清零；旧库由 CREATE TABLE IF NOT EXISTS 兜底）
+			stmt.execute("CREATE TABLE IF NOT EXISTS app_search_hot (" +
+					"`word` VARCHAR(100) NOT NULL COMMENT '搜索词(小写归一)', " +
+					"`cnt` BIGINT NOT NULL DEFAULT 0 COMMENT '搜索次数', " +
+					"`updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, " +
+					"PRIMARY KEY (`word`), " +
+					"KEY `idx_cnt` (`cnt`)" +
+					") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='实时热搜词计数'");
+
+			// JWT 令牌黑名单：登出 / refresh 轮换作废旧 jti，持久化使重启后仍失效
+			stmt.execute("CREATE TABLE IF NOT EXISTS app_token_blacklist (" +
+					"`id` BIGINT NOT NULL AUTO_INCREMENT, " +
+					"`jti` VARCHAR(64) NOT NULL COMMENT 'JWT jti', " +
+					"`exp` BIGINT NOT NULL COMMENT '令牌过期时间戳(毫秒)', " +
+					"`type` VARCHAR(16) DEFAULT NULL COMMENT 'access/refresh', " +
+					"`created_at` DATETIME DEFAULT CURRENT_TIMESTAMP, " +
+					"PRIMARY KEY (`id`), " +
+					"UNIQUE KEY `uk_jti` (`jti`), " +
+					"KEY `idx_exp` (`exp`)" +
+					") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='JWT令牌黑名单'");
+			// 顺手清理已过期的黑名单条目（令牌本身也失效了，无需留着）
+			stmt.execute("DELETE FROM app_token_blacklist WHERE `exp` < " + System.currentTimeMillis());
+
 			// 众声诗笺：访客留句表（增添诗句接口），兼容「库已存在、未走 SQL 导入」的旧库
 			stmt.execute("CREATE TABLE IF NOT EXISTS app_poem (" +
 					"`id` BIGINT NOT NULL AUTO_INCREMENT, " +
 					"`content` VARCHAR(255) NOT NULL COMMENT '诗句内容', " +
 					"`source` VARCHAR(64) DEFAULT NULL COMMENT '出处 / 署名', " +
+					"`account` VARCHAR(64) DEFAULT NULL COMMENT '留句账号(登录用户)', " +
 					"`ip` VARCHAR(64) DEFAULT NULL COMMENT '提交者IP', " +
 					"`created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '留句时间', " +
 					"PRIMARY KEY (`id`), " +
@@ -74,6 +98,32 @@ public class DbInitRunner implements CommandLineRunner {
 					"('当时明月在，曾照彩云归', '晏几道《临江仙》', DATE_SUB(NOW(), INTERVAL 2 HOUR)), " +
 					"('山中何事？松花酿酒，春水煎茶', '张可久《人月圆》', DATE_SUB(NOW(), INTERVAL 1 HOUR)), " +
 					"('晚来天欲雪，能饮一杯无', '白居易《问刘十九》', NOW())");
+			// 个人中心：让留句可按账号归属（旧库幂等加列），登录用户留句后可在「我的留句」看到
+			ensureColumn(stmt, "app_poem", "account", "VARCHAR(64) DEFAULT NULL COMMENT '留句账号(登录用户)' AFTER `source`");
+
+			// 个人中心：收藏表（账号 + 藏品，一人一藏品一条）
+			stmt.execute("CREATE TABLE IF NOT EXISTS app_favorite (" +
+					"`id` BIGINT NOT NULL AUTO_INCREMENT, " +
+					"`account` VARCHAR(64) NOT NULL COMMENT '用户账号', " +
+					"`item_id` BIGINT NOT NULL COMMENT '藏品ID', " +
+					"`created_at` DATETIME DEFAULT CURRENT_TIMESTAMP, " +
+					"PRIMARY KEY (`id`), " +
+					"UNIQUE KEY `uk_acc_item` (`account`, `item_id`), " +
+					"KEY `idx_acc` (`account`)" +
+					") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='个人中心·收藏'");
+
+			// 个人中心：浏览足迹表（账号 + 藏品，重复访问累加次数并更新时间）
+			stmt.execute("CREATE TABLE IF NOT EXISTS app_visit (" +
+					"`id` BIGINT NOT NULL AUTO_INCREMENT, " +
+					"`account` VARCHAR(64) NOT NULL COMMENT '用户账号', " +
+					"`item_id` BIGINT NOT NULL COMMENT '藏品ID', " +
+					"`times` INT NOT NULL DEFAULT 1 COMMENT '访问次数', " +
+					"`created_at` DATETIME DEFAULT CURRENT_TIMESTAMP, " +
+					"`updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, " +
+					"PRIMARY KEY (`id`), " +
+					"UNIQUE KEY `uk_acc_item` (`account`, `item_id`), " +
+					"KEY `idx_acc_updated` (`account`, `updated_at`)" +
+					") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='个人中心·浏览足迹'");
 
 			// 让「伞面丹青」也进入首页精选，阁中珍藏卷轴更丰满（幂等）
 			stmt.execute("UPDATE app_item SET featured = 1 WHERE title = '伞面丹青' AND featured = 0");
@@ -208,13 +258,18 @@ public class DbInitRunner implements CommandLineRunner {
 	 * 故先查 INFORMATION_SCHEMA 判断列是否已存在，不存在才执行 ALTER。
 	 */
 	private void ensureUserRoleColumn(Statement stmt) throws Exception {
+		ensureColumn(stmt, "app_user", "role",
+				"VARCHAR(16) NOT NULL DEFAULT 'user' COMMENT '角色：user=普通用户, admin=后台管理员' AFTER `nickname`");
+	}
+
+	/** 幂等为任意表加列：先查 INFORMATION_SCHEMA，不存在才 ALTER（MySQL 无 ADD COLUMN IF NOT EXISTS） */
+	private void ensureColumn(Statement stmt, String table, String column, String definition) throws Exception {
 		try (ResultSet rs = stmt.executeQuery(
 				"SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS " +
-				"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_user' AND COLUMN_NAME = 'role'")) {
+				"WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + table + "' AND COLUMN_NAME = '" + column + "'")) {
 			if (!rs.next()) {
-				stmt.execute("ALTER TABLE app_user ADD COLUMN `role` " +
-						"VARCHAR(16) NOT NULL DEFAULT 'user' " +
-						"COMMENT '角色：user=普通用户, admin=后台管理员' AFTER `nickname`");
+				stmt.execute("ALTER TABLE " + table + " ADD COLUMN `" + column + "` " + definition);
+				log.info("已为 {} 添加列 {}", table, column);
 			}
 		}
 	}

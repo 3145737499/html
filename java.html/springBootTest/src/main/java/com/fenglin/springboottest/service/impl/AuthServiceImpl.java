@@ -1,10 +1,13 @@
 package com.fenglin.springboottest.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fenglin.springboottest.common.JwtUtil;
 import com.fenglin.springboottest.common.Result;
 import com.fenglin.springboottest.entity.AdminUser;
+import com.fenglin.springboottest.entity.TokenBlacklist;
 import com.fenglin.springboottest.entity.User;
 import com.fenglin.springboottest.mapper.AdminUserMapper;
+import com.fenglin.springboottest.mapper.TokenBlacklistMapper;
 import com.fenglin.springboottest.mapper.UserMapper;
 import com.fenglin.springboottest.service.AuthService;
 import org.slf4j.Logger;
@@ -32,8 +35,10 @@ import java.util.regex.Pattern;
 
 /**
  * 认证业务实现
- * - 图形验证码：AWT 绘制水墨风图片（宣纸底 + 噪点 + 干扰弧线 + 旋转字符），
- *   内存缓存（key -> 验证码 + 过期时间），5 分钟有效，一次性使用
+ * - 登录令牌：JWT（access 2 小时 / refresh 7 天），签名密钥跨重启稳定 → 后端重启不再掉线。
+ *   登出把令牌 jti 拉黑，刷新令牌轮换。角色仍以数据库为准（getRole 查库），手改 localStorage 无效。
+ * - 图形验证码：AWT 绘制水墨风图片，内存缓存（key -> 验证码 + 过期时间），5 分钟有效，一次性使用。
+ *   防刷：①按 IP 限流获取频率；②验证码需"停留"极短时间才可提交（挡瞬时脚本）；③单 key 错误次数上限。
  * - 注册：校验图形验证码 + 密码长度(6-15) + 账号唯一，密码使用 BCrypt 加密后入库
  */
 @Service
@@ -49,13 +54,31 @@ public class AuthServiceImpl implements AuthService {
 
 	private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
-	/** 图形验证码缓存：key -> (code, 过期时间戳) */
+	/* ---------------- 令牌有效期 ---------------- */
+	/** access token：2 小时 */
+	private static final long ACCESS_TTL = 2 * 60 * 60 * 1000L;
+	/** refresh token：7 天 */
+	private static final long REFRESH_TTL = 7 * 24 * 60 * 60 * 1000L;
+	/** 令牌黑名单持久化（重启后登出的令牌仍失效） */
+	@Autowired
+	private TokenBlacklistMapper blacklistMapper;
+
+	/* ---------------- 图形验证码 ---------------- */
+	/** 图形验证码缓存：key -> (code, 过期时间, 签发时间, 已错次数) */
 	private final Map<String, CodeEntry> captchaCache = new ConcurrentHashMap<>();
 	private static final long CAPTCHA_TTL = 5 * 60 * 1000L;
 	private final Random random = new Random();
 
-	/** 登录 token 缓存：token -> account（演示用，重启即失效） */
-	private final Map<String, String> tokenMap = new ConcurrentHashMap<>();
+	/** 验证码防刷①：按 IP 限制"获取验证码"频率（固定窗口，60 秒 15 次） */
+	private static final long CAPTCHA_IP_WINDOW_MS = 60_000L;
+	private static final int CAPTCHA_IP_MAX = 15;
+	private final Map<String, long[]> captchaIpHits = new ConcurrentHashMap<>();
+	private static long captchaWindowStart = System.currentTimeMillis();
+
+	/** 验证码防刷②：验证码签发到提交至少间隔（毫秒），挡住"取码即提交"的脚本；真人填表远超此值 */
+	private static final long MIN_CAPTCHA_DWELL_MS = 300L;
+	/** 验证码防刷③：单个验证码最多允许的错误次数，防暴力枚举 */
+	private static final int CAPTCHA_MAX_WRONG = 5;
 
 	/** 验证码字符集：去掉易混淆的 I / O / 0 / 1 / l */
 	private static final String CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -74,7 +97,12 @@ public class AuthServiceImpl implements AuthService {
 	};
 
 	@Override
-	public Result getCaptcha() {
+	public Result getCaptcha(String clientIp) {
+		// 防刷①：按 IP 限流，挡住脚本高频取码
+		if (!allowCaptchaRequest(clientIp)) {
+			return Result.fail("验证码获取太频繁了，请稍后再试");
+		}
+
 		// 顺带清理过期条目，避免内存泄漏
 		long now = System.currentTimeMillis();
 		captchaCache.entrySet().removeIf(e -> e.getValue().expireAt < now);
@@ -85,7 +113,7 @@ public class AuthServiceImpl implements AuthService {
 			sb.append(CAPTCHA_CHARS.charAt(random.nextInt(CAPTCHA_CHARS.length())));
 		}
 		String code = sb.toString();
-		captchaCache.put(key, new CodeEntry(code, now + CAPTCHA_TTL));
+		captchaCache.put(key, new CodeEntry(code, now + CAPTCHA_TTL, now));
 
 		String image;
 		try {
@@ -110,13 +138,26 @@ public class AuthServiceImpl implements AuthService {
 			return Result.fail("请输入图形验证码");
 		}
 		CodeEntry entry = captchaCache.get(captchaKey);
-		boolean pass = entry != null
-				&& entry.expireAt >= System.currentTimeMillis()
-				&& entry.code.equalsIgnoreCase(code.trim());
-		captchaCache.remove(captchaKey);
-		if (!pass) {
-			return Result.fail("验证码错误或已失效，请刷新后重试");
+		long now = System.currentTimeMillis();
+		if (entry == null || entry.expireAt < now) {
+			captchaCache.remove(captchaKey);
+			return Result.fail("验证码已失效，请刷新后重试");
 		}
+		// 防刷③：错误次数超限直接作废
+		if (entry.wrongAttempts >= CAPTCHA_MAX_WRONG) {
+			captchaCache.remove(captchaKey);
+			return Result.fail("验证码错误次数过多，请重新获取");
+		}
+		// 防刷②：取码后至少间隔一点时间才允许提交（真人填表远超此值）
+		if (now - entry.issuedAt < MIN_CAPTCHA_DWELL_MS) {
+			captchaCache.remove(captchaKey);
+			return Result.fail("操作过快，请填写完信息后再提交，并重新获取验证码");
+		}
+		if (!entry.code.equalsIgnoreCase(code.trim())) {
+			entry.wrongAttempts++;
+			return Result.fail("验证码错误，请重试");
+		}
+		captchaCache.remove(captchaKey); // 一次性：验证通过立即作废
 
 		// 2. 账号 / 密码校验（统一 trim，避免「注册成功却登录不上」）
 		if (account == null || (account = account.trim()).isEmpty()) {
@@ -153,9 +194,8 @@ public class AuthServiceImpl implements AuthService {
 			return Result.fail("该账号已注册，请直接登录");
 		}
 
-		String token = "token-" + UUID.randomUUID();
-		tokenMap.put(token, account);
-		return Result.ok(token, "注册成功");
+		// 注册成功也下发双令牌（前端当前流程不用它直接登录，保留字段兼容）
+		return issueTokens(account, roleOf(account), "注册成功");
 	}
 
 	@Override
@@ -163,6 +203,7 @@ public class AuthServiceImpl implements AuthService {
 		if (account == null || account.isBlank() || password == null || password.isBlank()) {
 			return Result.fail("请输入账号和密码");
 		}
+		account = account.trim();
 		// 前台用户：app_user
 		User user = userMapper.selectOne(
 				new LambdaQueryWrapper<User>().eq(User::getAccount, account));
@@ -171,7 +212,7 @@ public class AuthServiceImpl implements AuthService {
 				// 不区分「密码错误 / 账号不存在」，避免被用来枚举已注册账号
 				return Result.fail("账号或密码错误");
 			}
-			return issueToken(account);
+			return issueTokens(account, roleOf(account), "登录成功");
 		}
 		// 后台管理员：admin_user（与前台账号完全隔离）
 		AdminUser admin = adminUserMapper.selectOne(
@@ -181,26 +222,9 @@ public class AuthServiceImpl implements AuthService {
 				// 同上：管理员账号的存在性也不应通过文案泄露
 				return Result.fail("账号或密码错误");
 			}
-			return issueToken(account);
+			return issueTokens(account, "admin", "登录成功");
 		}
 		return Result.fail("账号或密码错误");
-	}
-
-	/** 签发登录 token 并回带账号，供前端持久化登录态 */
-	private Result issueToken(String account) {
-		String token = "token-" + UUID.randomUUID();
-		tokenMap.put(token, account);
-		Result r = Result.ok(token, "登录成功");
-		r.setData(account);
-		return r;
-	}
-
-	@Override
-	public Result logout(String token) {
-		if (token != null) {
-			tokenMap.remove(token);
-		}
-		return Result.ok("已退出登录");
 	}
 
 	@Override
@@ -208,6 +232,7 @@ public class AuthServiceImpl implements AuthService {
 		if (account == null || account.isBlank() || password == null || password.isBlank()) {
 			return Result.fail("请输入账号和密码");
 		}
+		account = account.trim();
 		AdminUser admin = adminUserMapper.selectOne(
 				new LambdaQueryWrapper<AdminUser>().eq(AdminUser::getAccount, account));
 		if (admin == null) {
@@ -216,34 +241,100 @@ public class AuthServiceImpl implements AuthService {
 		if (!encoder.matches(password, admin.getPassword())) {
 			return Result.fail("密码错误");
 		}
-		String token = "token-" + UUID.randomUUID();
-		tokenMap.put(token, account);
-		// data 带回账号，方便前端持久化登录态
-		Result r = Result.ok(token, "登录成功");
-		r.setData(account);
-		return r;
+		return issueTokens(account, "admin", "登录成功");
+	}
+
+	/**
+	 * 签发 access + refresh 双令牌。data 回带账号（兼容原前端读 data 取账号的约定）。
+	 */
+	private Result issueTokens(String account, String role, String message) {
+		String access = JwtUtil.issue(account, role, "access", ACCESS_TTL);
+		String refresh = JwtUtil.issue(account, role, "refresh", REFRESH_TTL);
+		return Result.ok(access, refresh, message, account);
+	}
+
+	/** 账号角色：后台管理员优先，否则取 app_user.role，兜底 "user" */
+	private String roleOf(String account) {
+		if (account == null) return "user";
+		if (adminUserMapper.selectCount(
+				new LambdaQueryWrapper<AdminUser>().eq(AdminUser::getAccount, account)) > 0) {
+			return "admin";
+		}
+		User u = userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getAccount, account));
+		return (u != null && u.getRole() != null && !u.getRole().isEmpty()) ? u.getRole() : "user";
+	}
+
+	@Override
+	public Result refresh(String refreshToken) {
+		JwtUtil.Claims claims = JwtUtil.verifyType(refreshToken, "refresh");
+		if (claims == null || isBlacklisted(claims.jti)) {
+			return Result.fail("登录已过期，请重新登录");
+		}
+		// 刷新令牌轮换：旧的拉黑，下发新的 access + refresh
+		blacklist(claims);
+		String role = roleOf(claims.account);
+		return issueTokens(claims.account, role, "刷新成功");
+	}
+
+	@Override
+	public Result logout(String token, String refreshToken) {
+		blacklist(JwtUtil.verify(token));
+		blacklist(JwtUtil.verify(refreshToken));
+		return Result.ok("已退出登录");
+	}
+
+	/** 把令牌 jti 写入黑名单（持久化）。已存在则忽略，幂等。 */
+	private void blacklist(JwtUtil.Claims claims) {
+		if (claims == null || claims.jti == null) return;
+		Long exists = blacklistMapper.selectCount(
+				new LambdaQueryWrapper<TokenBlacklist>().eq(TokenBlacklist::getJti, claims.jti));
+		if (exists != null && exists > 0) return;
+		TokenBlacklist row = new TokenBlacklist();
+		row.setJti(claims.jti);
+		row.setExp(claims.exp);
+		row.setType(claims.type);
+		row.setCreatedAt(java.time.LocalDateTime.now());
+		try {
+			blacklistMapper.insert(row);
+		} catch (org.springframework.dao.DuplicateKeyException ignored) {
+			// 并发登出撞唯一键：无所谓，已在库
+		}
+		// 顺带清理自然过期的条目，避免表无限膨胀（令牌过期后 verify 本就拒绝，留着无意义）
+		blacklistMapper.delete(new LambdaQueryWrapper<TokenBlacklist>()
+				.lt(TokenBlacklist::getExp, System.currentTimeMillis()));
+	}
+
+	/** 查库判断 jti 是否已拉黑且未到期 */
+	private boolean isBlacklisted(String jti) {
+		if (jti == null) return false;
+		Long count = blacklistMapper.selectCount(
+				new LambdaQueryWrapper<TokenBlacklist>()
+						.eq(TokenBlacklist::getJti, jti)
+						.gt(TokenBlacklist::getExp, System.currentTimeMillis()));
+		return count != null && count > 0;
 	}
 
 	@Override
 	public boolean isTokenValid(String token) {
-		return token != null && tokenMap.containsKey(token);
+		JwtUtil.Claims claims = JwtUtil.verifyType(token, "access");
+		return claims != null && !isBlacklisted(claims.jti);
 	}
 
 	@Override
 	public String getAccount(String token) {
-		return token == null ? null : tokenMap.get(token);
+		JwtUtil.Claims claims = JwtUtil.verifyType(token, "access");
+		return claims == null ? null : claims.account;
 	}
 
 	@Override
 	public String getRole(String token) {
 		String account = getAccount(token);
 		if (account == null) return null;
-		// 后台 token：账号存在于 admin_user 表
+		// 角色仍以数据库为准：后台账号存在于 admin_user 表即视为管理员；手改 localStorage 无效
 		if (adminUserMapper.selectCount(
 				new LambdaQueryWrapper<AdminUser>().eq(AdminUser::getAccount, account)) > 0) {
 			return "admin";
 		}
-		// 前台 token：取 app_user 的角色
 		User u = userMapper.selectOne(
 				new LambdaQueryWrapper<User>().eq(User::getAccount, account));
 		return u == null ? null : u.getRole();
@@ -253,6 +344,25 @@ public class AuthServiceImpl implements AuthService {
 	public boolean isAdmin(String token) {
 		// 与管理员判定保持一致：账号存在于 admin_user 表即视为后台管理员
 		return "admin".equals(getRole(token));
+	}
+
+	/**
+	 * 验证码获取限流：固定窗口到期整体清空，避免 Map 长期膨胀。
+	 */
+	private synchronized boolean allowCaptchaRequest(String ip) {
+		long now = System.currentTimeMillis();
+		if (now - captchaWindowStart > CAPTCHA_IP_WINDOW_MS) {
+			captchaIpHits.clear();
+			captchaWindowStart = now;
+		}
+		String key = ip == null ? "unknown" : ip;
+		long[] slot = captchaIpHits.computeIfAbsent(key, k -> new long[1]);
+		if (slot[0] >= CAPTCHA_IP_MAX) {
+			log.warn("验证码获取被限流：ip={}，窗口内已达 {} 次", key, slot[0]);
+			return false;
+		}
+		slot[0]++;
+		return true;
 	}
 
 	/**
@@ -315,10 +425,13 @@ public class AuthServiceImpl implements AuthService {
 	private static class CodeEntry {
 		final String code;
 		final long expireAt;
+		final long issuedAt;
+		int wrongAttempts = 0;
 
-		CodeEntry(String code, long expireAt) {
+		CodeEntry(String code, long expireAt, long issuedAt) {
 			this.code = code;
 			this.expireAt = expireAt;
+			this.issuedAt = issuedAt;
 		}
 	}
 }

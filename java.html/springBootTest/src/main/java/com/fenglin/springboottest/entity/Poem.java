@@ -26,5 +26,8 @@ public class Poem {
 	/** 提交者 IP（限流与审计，不对外暴露） */
 	private String ip;
 
+	/** 提交账号（登录用户留句时归属「我的留句」，匿名留空） */
+	private String account;
+
 	private LocalDateTime createdAt;
 }

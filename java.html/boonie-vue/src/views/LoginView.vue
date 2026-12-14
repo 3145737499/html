@@ -255,8 +255,8 @@ async function onSubmit() {
     }
 
     if (mode.value === 'login') {
-      // 登录成功：保存账号与 token，进入主页
-      user.login(acc, remember.value, res.token || '')
+      // 登录成功：保存账号与双令牌（access + refresh），进入主页
+      user.login(acc, remember.value, res.token || '', res.refreshToken || '')
       // 回补账号与真实角色（决定是否展示「后台管理」入口），失败不影响登录
       await user.ensureProfile()
       setMsg('登录成功，伞下江湖见！', 'ok')
@@ -302,8 +302,8 @@ async function guestLogin() {
       setMsg(res.message || '体验入口暂不可用，请稍后再试', 'err')
       return
     }
-    // 记住我=false，游客态不持久化；展示名用「游客体验」
-    user.login('游客体验', false, res.token || '')
+    // 记住我=false，游客态不持久化账号；双令牌仍保存以维持登录态
+    user.login('游客体验', false, res.token || '', res.refreshToken || '')
     user.setRole('') // 游客非管理员，不展示后台入口
     setMsg('游客入阁，伞下江湖见！', 'ok')
     celebrate()

@@ -46,6 +46,19 @@ export async function fetchHome() {
 }
 
 /**
+ * 实时热搜榜（用户实际搜索词计数，内存态重启清零）
+ * GET /api/search/hot?limit=8 -> { success, data: { items:[{word,count}] } }
+ */
+export async function fetchHot(limit = 8) {
+  try {
+    const res = await fetch(`/api/search/hot?limit=${limit}`)
+    return await res.json()
+  } catch (e) {
+    return { success: false, message: '江湖信号不通，稍后再试', data: { items: [] } }
+  }
+}
+
+/**
  * 首页数字速览（统计接口）
  * GET /api/stats -> { success, message, data: { itemCount, categoryCount, listenRain } }
  *   藏品数 / 分类数(顶级) / 听雨人次
@@ -104,9 +117,15 @@ export async function fetchPoemCorpus() {
  */
 export async function submitPoem({content = '', source = ''} = {}) {
     try {
+        const headers = {'Content-Type': 'application/json'}
+        // 登录用户带上令牌：后端按令牌账号归属「我的留句」（未登录则匿名留句，行为不变）
+        try {
+            const t = localStorage.getItem('bb_token')
+            if (t) headers['Authorization'] = 'Bearer ' + t
+        } catch { /* 隐私模式忽略 */ }
         const res = await fetch('/api/poems', {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},
+            headers,
             body: JSON.stringify({content, source}),
         })
         return await res.json()

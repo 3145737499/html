@@ -15,7 +15,7 @@ import { useRouter } from 'vue-router'
 
 import { useUserStore } from '@/stores/user'
 import { useReveal } from '@/composables/useReveal'
-import {search, fetchHome, fetchStats, fetchPoems, submitPoem, fetchPoemCorpus} from '@/api/search'
+import {search, fetchHome, fetchHot, fetchStats, fetchPoems, submitPoem, fetchPoemCorpus} from '@/api/search'
 import {generatePoemFrom} from '@/utils/poemGen'
 import { cardCover } from '@/utils/cardCover'
 import InkMotif from '@/components/InkMotif.vue'
@@ -45,6 +45,12 @@ const navItems = ref([
 
 /* 热门词：同样静态兜底 + 接口覆盖 */
 const hotWords = ref(['油纸伞', '江湖徽章', '行侠日志', '侠客同游', '账号设置'])
+
+/* 搜索历史（本地持久化，最多 8 条）与实时热搜榜 */
+const HISTORY_KEY = 'boonie-search-history'
+const searchHistory = ref([])
+const hotSearches = ref([])
+const showHistory = ref(false)
 
 /* 精选条目：来自 /api/home 的 featured（最多 6 条），接口失败时回退到静态兜底 */
 const featured = ref([])
@@ -355,13 +361,50 @@ function goGame() {
   router.push({ name: 'game' })
 }
 
+/* ---------------- 搜索历史（localStorage） ---------------- */
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    searchHistory.value = raw ? JSON.parse(raw).slice(0, 8) : []
+  } catch {
+    searchHistory.value = []
+  }
+}
+function saveHistory(word) {
+  const w = String(word || '').trim()
+  if (!w) return
+  const next = [w, ...searchHistory.value.filter((x) => x !== w)].slice(0, 8)
+  searchHistory.value = next
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next))
+  } catch {
+    /* 隐私模式静默降级 */
+  }
+}
+function clearHistory() {
+  searchHistory.value = []
+  try { localStorage.removeItem(HISTORY_KEY) } catch { /* ignore */ }
+}
+
 /* ---------------- 调用后端搜索接口 ---------------- */
 async function runSearch() {
   loading.value = true
   searched.value = true
-  const res = await search({ q: keyword.value, category: activeCat.value })
+  showHistory.value = false
+  const q = keyword.value.trim()
+  saveHistory(q) // 拼音/中文都记录，空词跳过
+  const res = await search({ q, category: activeCat.value })
   loading.value = false
   results.value = res.success ? res.data.items : []
+  // 搜索后刷新热搜榜（后端已计数），让榜单实时反映
+  loadHotSearches()
+}
+
+async function loadHotSearches() {
+  const res = await fetchHot(8)
+  if (res.success && res.data && Array.isArray(res.data.items)) {
+    hotSearches.value = res.data.items
+  }
 }
 
 function pickCat(cat) {
@@ -373,6 +416,11 @@ function pickCat(cat) {
 function onHot(word) {
   keyword.value = word
   runSearch()
+}
+
+/** 失焦延时收起历史，给 mousedown 点击历史项留时间 */
+function onSearchBlur() {
+  setTimeout(() => { showHistory.value = false }, 150)
 }
 
 function onSubmit() {
@@ -391,7 +439,9 @@ function goDetail(id) {
 
 onMounted(async () => {
   buildRain()
+  loadHistory()
   runSearch()
+  loadHotSearches()
 
   // 首页展示数据（分级分类 + 热门词）由后端提供；失败时保留静态兜底
   const res = await fetchHome()
@@ -462,29 +512,54 @@ onBeforeUnmount(() => {
       <p class="hero-verse">烟水茫茫 · 离恨绵绵 <b>伞落惊鸿</b></p>
       <p class="hero-greet">{{ user.greeting }} 今日烟雨正好，搜一搜你的江湖。</p>
 
-      <form class="search-bar" novalidate @submit.prevent="onSubmit">
-        <span class="search-ico">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#3d504b" stroke-width="1.8">
-            <circle cx="11" cy="11" r="7" /><path d="M21,21 L16.5,16.5" stroke-linecap="round" />
-          </svg>
-        </span>
-        <input
-          v-model="keyword"
-          class="search-input"
-          type="text"
-          placeholder="搜索油纸伞、江湖徽章、行侠日志…"
-        />
-        <button v-if="keyword" type="button" class="search-clear" title="清空" @click="onClear">✕</button>
-        <button type="submit" class="btn primary search-btn" :class="{ loading }">
-          <span class="spinner"></span>
-          <span>搜 索</span>
-        </button>
-      </form>
+      <div class="search-wrap">
+        <form class="search-bar" novalidate @submit.prevent="onSubmit">
+          <span class="search-ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#3d504b" stroke-width="1.8">
+              <circle cx="11" cy="11" r="7" /><path d="M21,21 L16.5,16.5" stroke-linecap="round" />
+            </svg>
+          </span>
+          <input
+            v-model="keyword"
+            class="search-input"
+            type="text"
+            placeholder="搜索油纸伞、江湖徽章、行侠日志，或拼音 yzs…"
+            @focus="showHistory = true"
+            @blur="onSearchBlur"
+          />
+          <button v-if="keyword" type="button" class="search-clear" title="清空" @click="onClear">✕</button>
+          <button type="submit" class="btn primary search-btn" :class="{ loading }">
+            <span class="spinner"></span>
+            <span>搜 索</span>
+          </button>
+        </form>
+
+        <!-- 搜索历史：聚焦且为空时展示 -->
+        <div v-if="showHistory && searchHistory.length && !keyword" class="search-history">
+          <div class="sh-head">
+            <span>最近搜索</span>
+            <button type="button" class="sh-clear" @click="clearHistory">清空</button>
+          </div>
+          <div class="sh-list">
+            <button v-for="w in searchHistory" :key="w" type="button" class="sh-item" @mousedown.prevent="onHot(w)">
+              {{ w }}
+            </button>
+          </div>
+        </div>
+      </div>
 
       <div class="hot-words">
         <span class="hot-label">热门：</span>
         <button v-for="w in hotWords" :key="w" type="button" class="hot-chip" @click="onHot(w)">
           {{ w }}
+        </button>
+      </div>
+
+      <!-- 实时热搜榜：用户实际搜索词（有数据时展示） -->
+      <div v-if="hotSearches.length" class="hot-trend">
+        <span class="ht-label">大家都在搜：</span>
+        <button v-for="(h, idx) in hotSearches" :key="h.word" type="button" class="ht-chip" @click="onHot(h.word)">
+          <i class="ht-rank">{{ idx + 1 }}</i>{{ h.word }}<em class="ht-count">{{ h.count }}</em>
         </button>
       </div>
     </div>
@@ -981,6 +1056,56 @@ onBeforeUnmount(() => {
   border-color: transparent;
   box-shadow: 0 6px 16px rgba(40, 82, 75, 0.28);
 }
+
+/* 搜索历史下拉 */
+.search-wrap { position: relative; width: 100%; display: flex; justify-content: center; }
+.search-history {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(680px, 92%);
+  background: rgba(250, 248, 240, 0.98);
+  border: 1px solid rgba(163, 127, 61, 0.4);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(40, 62, 57, 0.18);
+  padding: 12px 16px;
+  animation: msg-in 0.2s ease both;
+}
+.sh-head {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 12px; letter-spacing: 2px; color: var(--ink-soft); margin-bottom: 8px;
+}
+.sh-clear {
+  border: none; background: none; cursor: pointer;
+  font-size: 12px; color: var(--cinnabar); font-family: inherit; letter-spacing: 1px;
+}
+.sh-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.sh-item {
+  border: 1px solid rgba(61, 80, 75, 0.18);
+  background: rgba(233, 240, 235, 0.6);
+  color: var(--ink); font-family: inherit; font-size: 12.5px;
+  padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: all 0.2s;
+}
+.sh-item:hover { background: rgba(78, 141, 134, 0.14); border-color: var(--jade); }
+
+/* 实时热搜榜 */
+.hot-trend {
+  margin-top: 12px; display: flex; flex-wrap: wrap; justify-content: center;
+  align-items: center; gap: 8px;
+}
+.ht-label { font-size: 12.5px; letter-spacing: 2px; color: var(--ink-soft); opacity: 0.7; }
+.ht-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 1px solid rgba(179, 54, 43, 0.3);
+  background: rgba(250, 248, 240, 0.6);
+  color: var(--ink); font-family: inherit; font-size: 12.5px;
+  padding: 4px 10px; border-radius: 999px; cursor: pointer; transition: all 0.2s;
+}
+.ht-chip:hover { background: rgba(179, 54, 43, 0.1); transform: translateY(-1px); }
+.ht-rank { font-style: normal; font-weight: 600; color: var(--cinnabar); font-size: 11px; }
+.ht-count { font-style: normal; font-size: 11px; color: var(--gold-deep); opacity: 0.8; }
 
 /* 子分类快捷筛选（分级分类入口） */
 .sub-cats {

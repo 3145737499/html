@@ -63,14 +63,19 @@ export function register(account, password, code, captchaKey) {
   return post('/register', { account, password, code, captchaKey })
 }
 
-/** 登录：{ account, password } -> { success, token, message, data: account } */
+/** 登录：{ account, password } -> { success, token, refreshToken, message, data: account } */
 export function login(account, password) {
   return post('/login', { account, password })
 }
 
-/** 登出：{ token } -> { success, message } */
-export function logout(token) {
-  return post('/logout', { token })
+/** 登出：{ token, refreshToken } -> { success, message }（双令牌一起拉黑） */
+export function logout(token, refreshToken = '') {
+  return post('/logout', { token, refreshToken })
+}
+
+/** 刷新令牌：{ refreshToken } -> { success, token, refreshToken, data: account } */
+export function refresh(refreshToken) {
+  return post('/refresh', { refreshToken })
 }
 
 /** 当前登录用户自身信息 -> { success, data: { account, role } } */

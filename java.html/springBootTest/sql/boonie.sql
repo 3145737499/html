@@ -254,6 +254,7 @@ CREATE TABLE `app_poem` (
   `id`         BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `content`    VARCHAR(255) NOT NULL                COMMENT '诗句内容',
   `source`     VARCHAR(64)  DEFAULT NULL            COMMENT '出处 / 署名',
+  `account`    VARCHAR(64)  DEFAULT NULL            COMMENT '留句账号(登录用户)',
   `ip`         VARCHAR(64)  DEFAULT NULL            COMMENT '提交者IP（限流与审计，不对外暴露）',
   `created_at` DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '留句时间',
   PRIMARY KEY (`id`),

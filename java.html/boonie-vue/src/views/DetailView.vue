@@ -9,11 +9,14 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useReveal } from '@/composables/useReveal'
 import { fetchItem } from '@/api/search'
+import { checkFavorite, toggleFavorite, recordVisit } from '@/api/profile'
+import { useUserStore } from '@/stores/user'
 import { cardCover } from '@/utils/cardCover'
 import InkMotif from '@/components/InkMotif.vue'
 
 const route = useRoute()
 const router = useRouter()
+const user = useUserStore()
 
 const root = ref(null)
 useReveal(root)
@@ -54,6 +57,17 @@ function cardSpot(e) {
 const loading = ref(true)
 const failed = ref(false)
 const item = ref(null)
+const favorited = ref(false)
+
+/** 收藏/取消（需登录） */
+async function onFavorite() {
+  if (!user.isLoggedIn) {
+    router.push({ name: 'login' })
+    return
+  }
+  const res = await toggleFavorite(item.value.id)
+  if (res.success && res.data) favorited.value = !!res.data.favorited
+}
 
 const crumbs = computed(() => {
   const d = item.value
@@ -82,6 +96,13 @@ async function load(id) {
   loading.value = false
   if (res.success && res.data) {
     item.value = res.data
+    // 登录用户：查询收藏态 + 记录一次浏览足迹（均 fire-and-forget，不阻塞阅读）
+    if (user.isLoggedIn) {
+      checkFavorite(id).then((r) => { if (r.success && r.data) favorited.value = !!r.data.favorited })
+      recordVisit(id).catch(() => {})
+    } else {
+      favorited.value = false
+    }
   } else {
     failed.value = true
   }
@@ -124,6 +145,11 @@ watch(
     <!-- ============ 顶部：返回 + 面包屑 ============ -->
     <div class="detail-top reveal">
       <button type="button" class="btn ghost back-btn" @click="goBack">‹ 返 回</button>
+      <button
+        v-if="item" type="button" class="btn ghost fav-btn"
+        :class="{ on: favorited }" @click="onFavorite"
+        :title="favorited ? '取消收藏' : '收藏此物'"
+      >{{ favorited ? '◆ 已收藏' : '◇ 收藏' }}</button>
       <nav class="crumbs" v-if="crumbs.length">
         <button v-for="(c, i) in crumbs" :key="i" type="button" class="crumb" @click="goCategory(c.code)">
           {{ c.label }}
@@ -299,6 +325,17 @@ watch(
   font-size: 14px;
   letter-spacing: 3px;
   border-radius: 999px;
+}
+.fav-btn {
+  padding: 9px 20px;
+  font-size: 14px;
+  letter-spacing: 2px;
+  border-radius: 999px;
+}
+.fav-btn.on {
+  color: var(--cinnabar);
+  border-color: rgba(179, 54, 43, 0.6);
+  background: rgba(179, 54, 43, 0.08);
 }
 .crumbs {
   display: flex;

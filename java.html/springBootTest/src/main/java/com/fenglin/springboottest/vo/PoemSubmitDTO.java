@@ -13,4 +13,7 @@ public class PoemSubmitDTO {
 
 	/** 出处 / 署名（可空） */
 	private String source;
+
+	/** 提交账号（可空，登录用户由前端附带以归属「我的留句」；后端以令牌为准，忽略伪造值） */
+	private String account;
 }

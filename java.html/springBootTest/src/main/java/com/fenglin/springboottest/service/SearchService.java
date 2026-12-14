@@ -26,6 +26,12 @@ public interface SearchService {
 	Result home();
 
 	/**
+	 * 实时热搜榜：按用户实际搜索词计数排序（内存态，重启清零）
+	 * @param limit 返回条数上限
+	 */
+	Result hotSearches(Integer limit);
+
+	/**
 	 * 条目详情（详情页）：正文 + 所属分类面包屑 + 同分类相关条目
 	 *
 	 * @param id 条目ID

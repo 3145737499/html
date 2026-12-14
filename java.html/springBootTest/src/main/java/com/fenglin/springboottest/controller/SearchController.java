@@ -39,6 +39,12 @@ public class SearchController {
 		return searchService.home();
 	}
 
+	/** 实时热搜榜：GET /api/search/hot?limit=8 -> { success, data: { items:[{word,count}] } } */
+	@GetMapping("/search/hot")
+	public Result hot(@RequestParam(defaultValue = "8") Integer limit) {
+		return searchService.hotSearches(limit);
+	}
+
 	/**
 	 * 条目详情（详情页）：正文 + 面包屑 + 同分类相关条目
 	 */

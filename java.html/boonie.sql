@@ -138,6 +138,7 @@ CREATE TABLE `app_poem`  (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `content` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '诗句内容',
   `source` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '出处 / 署名',
+  `account` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '留句账号(登录用户)',
   `ip` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '提交者IP',
   `created_at` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '留句时间',
   PRIMARY KEY (`id`) USING BTREE,
@@ -147,21 +148,21 @@ CREATE TABLE `app_poem`  (
 -- ----------------------------
 -- Records of app_poem
 -- ----------------------------
-INSERT INTO `app_poem` VALUES (1, '当时明月在，曾照彩云归', '晏几道《临江仙》', NULL, '2026-11-04 07:02:30');
-INSERT INTO `app_poem` VALUES (2, '山中何事？松花酿酒，春水煎茶', '张可久《人月圆》', NULL, '2026-11-04 08:02:30');
-INSERT INTO `app_poem` VALUES (3, '晚来天欲雪，能饮一杯无', '白居易《问刘十九》', NULL, '2026-11-04 09:02:30');
-INSERT INTO `app_poem` VALUES (5, '一笛清影化烟魂，落入江湖伞尤温', '十二楼—离恨烟', '0:0:0:0:0:0:0:1', '2026-11-04 09:24:29');
-INSERT INTO `app_poem` VALUES (6, '落入江湖伞尤温，斜风细雨不须归。', '烟雨阁·集句', '0:0:0:0:0:0:0:1', '2026-11-04 09:24:51');
-INSERT INTO `app_poem` VALUES (7, '倾尽绿蚁花尽开，问潭底剑仙安在哉', '唐—李白', '0:0:0:0:0:0:0:1', '2026-11-04 09:28:25');
-INSERT INTO `app_poem` VALUES (8, '承众愿，祈九天。所念必至，所愿必成！\n佑百代千秋，生生不息。\n佑天地尽知，四时顺遂。\n佑万物有情，众生和乐。\n佑九州辽阔，前途无量。\n佑山河永定，家国长宁。\n佑福禄无忧，财运亨通。', '无名英雄', '0:0:0:0:0:0:0:1', '2026-11-04 09:36:28');
-INSERT INTO `app_poem` VALUES (9, '时雨降世，泽被百川！\n瑞雪兆丰，祁迎百福！\n劲风卷尘，涤荡百秽！\n惊雷撼地，震慑百妖！\n镇收邪祟，荡尽魑魅；百厄除尽，万象更新！', '', '0:0:0:0:0:0:0:1', '2026-11-04 09:39:28');
-INSERT INTO `app_poem` VALUES (10, '衡山如飞，俯临万物！\n恒山如行，御风绝顶！\n华山如立，不可摧折！\n嵩山如卧，万物一府！\n泰山如坐，五岳独尊！\n撼天地，镇乾坤！', '五岳', '0:0:0:0:0:0:0:1', '2026-11-04 09:42:31');
-INSERT INTO `app_poem` VALUES (11, '神虎一跃，威震天地；共此心，共此力！', '神虎', '0:0:0:0:0:0:0:1', '2026-11-04 09:42:53');
-INSERT INTO `app_poem` VALUES (12, '凝瑞气，定山海；山海有灵，天地共生！', '山海', '0:0:0:0:0:0:0:1', '2026-11-04 09:43:11');
-INSERT INTO `app_poem` VALUES (13, '乳虎啸谷，百兽震惶', '寅虎·赤拳', '0:0:0:0:0:0:0:1', '2026-11-04 09:45:31');
-INSERT INTO `app_poem` VALUES (14, '当时明月在，曾照彩云归', '晏几道《临江仙》', NULL, '2026-11-25 07:16:08');
-INSERT INTO `app_poem` VALUES (15, '山中何事？松花酿酒，春水煎茶', '张可久《人月圆》', NULL, '2026-11-25 08:16:08');
-INSERT INTO `app_poem` VALUES (16, '晚来天欲雪，能饮一杯无', '白居易《问刘十九》', NULL, '2026-11-25 09:16:08');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (1, '当时明月在，曾照彩云归', '晏几道《临江仙》', NULL, '2026-11-04 07:02:30');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (2, '山中何事？松花酿酒，春水煎茶', '张可久《人月圆》', NULL, '2026-11-04 08:02:30');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (3, '晚来天欲雪，能饮一杯无', '白居易《问刘十九》', NULL, '2026-11-04 09:02:30');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (5, '一笛清影化烟魂，落入江湖伞尤温', '十二楼—离恨烟', '0:0:0:0:0:0:0:1', '2026-11-04 09:24:29');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (6, '落入江湖伞尤温，斜风细雨不须归。', '烟雨阁·集句', '0:0:0:0:0:0:0:1', '2026-11-04 09:24:51');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (7, '倾尽绿蚁花尽开，问潭底剑仙安在哉', '唐—李白', '0:0:0:0:0:0:0:1', '2026-11-04 09:28:25');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (8, '承众愿，祈九天。所念必至，所愿必成！\n佑百代千秋，生生不息。\n佑天地尽知，四时顺遂。\n佑万物有情，众生和乐。\n佑九州辽阔，前途无量。\n佑山河永定，家国长宁。\n佑福禄无忧，财运亨通。', '无名英雄', '0:0:0:0:0:0:0:1', '2026-11-04 09:36:28');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (9, '时雨降世，泽被百川！\n瑞雪兆丰，祁迎百福！\n劲风卷尘，涤荡百秽！\n惊雷撼地，震慑百妖！\n镇收邪祟，荡尽魑魅；百厄除尽，万象更新！', '', '0:0:0:0:0:0:0:1', '2026-11-04 09:39:28');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (10, '衡山如飞，俯临万物！\n恒山如行，御风绝顶！\n华山如立，不可摧折！\n嵩山如卧，万物一府！\n泰山如坐，五岳独尊！\n撼天地，镇乾坤！', '五岳', '0:0:0:0:0:0:0:1', '2026-11-04 09:42:31');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (11, '神虎一跃，威震天地；共此心，共此力！', '神虎', '0:0:0:0:0:0:0:1', '2026-11-04 09:42:53');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (12, '凝瑞气，定山海；山海有灵，天地共生！', '山海', '0:0:0:0:0:0:0:1', '2026-11-04 09:43:11');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (13, '乳虎啸谷，百兽震惶', '寅虎·赤拳', '0:0:0:0:0:0:0:1', '2026-11-04 09:45:31');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (14, '当时明月在，曾照彩云归', '晏几道《临江仙》', NULL, '2026-11-25 07:16:08');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (15, '山中何事？松花酿酒，春水煎茶', '张可久《人月圆》', NULL, '2026-11-25 08:16:08');
+INSERT INTO `app_poem` (`id`, `content`, `source`, `ip`, `created_at`) VALUES (16, '晚来天欲雪，能饮一杯无', '白居易《问刘十九》', NULL, '2026-11-25 09:16:08');
 
 -- ----------------------------
 -- Table structure for app_stat
