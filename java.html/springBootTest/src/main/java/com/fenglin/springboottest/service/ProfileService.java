@@ -25,10 +25,16 @@ public interface ProfileService {
 	/** 记录一次浏览足迹（同一条目累加次数） */
 	Result recordVisit(String account, Long itemId);
 
+	/** 上报听雨成绩（只保留历史最高分），返回 { best:int, isNewRecord:boolean } */
+	Result reportRain(String account, Integer score);
+
+	/** 修改昵称（1-20 字，去除首尾空白），返回新昵称 */
+	Result updateNickname(String account, String nickname);
+
 	/**
-	 * 成就徽章墙：基于收藏/足迹/留句/积分/注册时长判定的收集向成就（无惩罚）。
+	 * 成就徽章墙：基于收藏/足迹/留句/积分/注册时长/听雨最高分判定的收集向成就（无惩罚）。
 	 * -> data: { unlocked:int, total:int, items:[{code,name,desc,icon,unlocked,progress,current,target}] }
-	 * 注：听雨类成就由前端读本地最高分单独补入，不在此接口。
+	 * 听雨知音徽章已后端化，读 app_rain_score 的历史最高分（不再依赖前端 localStorage）。
 	 */
 	Result achievements(String account);
 }

@@ -69,6 +69,26 @@ public class ProfileController {
 		return profileService.recordVisit(account, itemId);
 	}
 
+	/** 上报听雨成绩（只在登录后记录，取历史最高分）POST /api/profile/rain {score} */
+	@PostMapping("/rain")
+	public Result rain(@RequestHeader(value = "Authorization", required = false) String authorization,
+					   @RequestBody Map<String, Object> body) {
+		String account = requireAccount(authorization);
+		if (account == null) return Result.fail("未登录或登录已失效，请重新登录");
+		Integer score = toInt(body == null ? null : body.get("score"));
+		return profileService.reportRain(account, score);
+	}
+
+	/** 修改昵称 POST /api/profile/nickname {nickname} */
+	@PostMapping("/nickname")
+	public Result nickname(@RequestHeader(value = "Authorization", required = false) String authorization,
+						   @RequestBody Map<String, Object> body) {
+		String account = requireAccount(authorization);
+		if (account == null) return Result.fail("未登录或登录已失效，请重新登录");
+		Object nv = body == null ? null : body.get("nickname");
+		return profileService.updateNickname(account, nv == null ? null : String.valueOf(nv));
+	}
+
 	/** 从 Bearer token 解析账号（令牌无效返回 null） */
 	private String requireAccount(String authorization) {
 		if (authorization == null || !authorization.startsWith("Bearer ")) return null;
@@ -81,6 +101,15 @@ public class ProfileController {
 		if (v == null) return null;
 		try {
 			return v instanceof Number ? ((Number) v).longValue() : Long.valueOf(String.valueOf(v).trim());
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private Integer toInt(Object v) {
+		if (v == null) return null;
+		try {
+			return v instanceof Number ? ((Number) v).intValue() : Integer.valueOf(String.valueOf(v).trim());
 		} catch (Exception e) {
 			return null;
 		}

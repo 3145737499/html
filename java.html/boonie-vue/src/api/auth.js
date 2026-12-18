@@ -78,6 +78,24 @@ export function refresh(refreshToken) {
   return post('/refresh', { refreshToken })
 }
 
+/** 演示级第三方登录：provider = qq | wechat | email -> { success, token, refreshToken, message } */
+export function socialLogin(provider) {
+  return post('/social', { provider })
+}
+
+/**
+ * 发送邮箱注册验证码 -> { success, message, data: { demo, demoCode? } }
+ * 未配置 SMTP 时为演示模式，data.demoCode 直接给出 6 位验证码。
+ */
+export function sendEmailCode(email) {
+  return post('/email-code', { email })
+}
+
+/** 邮箱验证码注册：{ account, password, email, emailCode } -> { success, message } */
+export function registerByEmail(account, password, email, emailCode) {
+  return post('/register-by-email', { account, password, email, emailCode })
+}
+
 /** 当前登录用户自身信息 -> { success, data: { account, role } } */
 export function fetchMe(token) {
   return request('/me', {

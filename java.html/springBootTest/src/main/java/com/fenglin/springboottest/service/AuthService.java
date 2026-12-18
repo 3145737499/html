@@ -75,4 +75,17 @@ public interface AuthService {
 	 * @return 成功时 token 为新的 access token，可能同时下发新的 refresh token
 	 */
 	Result refresh(String refreshToken);
+
+	/**
+	 * 演示级第三方登录：provider = qq / wechat / email。
+	 * 按 provider 使用固定的演示账号（不存在则自动创建），下发双令牌。
+	 * 仅作演示，不对接真实 OAuth。
+	 */
+	Result socialLogin(String provider);
+
+	/** 发送邮箱注册验证码（未配 SMTP 时走演示模式，data.demoCode 直接返回验证码） */
+	Result sendEmailCode(String email);
+
+	/** 邮箱验证码注册：{ account, password, email, emailCode }，成功后不自动登录 */
+	Result registerByEmail(String account, String password, String email, String emailCode);
 }

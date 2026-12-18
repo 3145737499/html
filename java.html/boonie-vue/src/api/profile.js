@@ -43,3 +43,13 @@ export function recordVisit(itemId) {
 export function fetchAchievements() {
   return request('/achievements')
 }
+
+/** 上报听雨最高分（后端按账号取历史最佳）-> { success, data:{ best, isNewRecord } } */
+export function reportRainScore(score) {
+  return request('/rain', { method: 'POST', body: JSON.stringify({ score }) })
+}
+
+/** 修改昵称 -> { success, data:{ nickname } } */
+export function updateNickname(nickname) {
+  return request('/nickname', { method: 'POST', body: JSON.stringify({ nickname }) })
+}

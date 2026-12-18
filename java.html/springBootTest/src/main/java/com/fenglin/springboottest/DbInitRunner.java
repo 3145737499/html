@@ -125,6 +125,17 @@ public class DbInitRunner implements CommandLineRunner {
 					"KEY `idx_acc_updated` (`account`, `updated_at`)" +
 					") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='个人中心·浏览足迹'");
 
+			// 成就·听雨最高分：按账号记录伞下听雨历史最佳（后端化，换端同步、不可伪造）
+			stmt.execute("CREATE TABLE IF NOT EXISTS app_rain_score (" +
+					"`id` BIGINT NOT NULL AUTO_INCREMENT, " +
+					"`account` VARCHAR(64) NOT NULL COMMENT '用户账号', " +
+					"`best` INT NOT NULL DEFAULT 0 COMMENT '历史最高分', " +
+					"`created_at` DATETIME DEFAULT CURRENT_TIMESTAMP, " +
+					"`updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, " +
+					"PRIMARY KEY (`id`), " +
+					"UNIQUE KEY `uk_acc` (`account`)" +
+					") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='成就·听雨最高分'");
+
 			// 让「伞面丹青」也进入首页精选，阁中珍藏卷轴更丰满（幂等）
 			stmt.execute("UPDATE app_item SET featured = 1 WHERE title = '伞面丹青' AND featured = 0");
 

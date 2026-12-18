@@ -52,6 +52,10 @@ public class AuthServiceImpl implements AuthService {
 	@Autowired
 	private AdminUserMapper adminUserMapper;
 
+	/** 邮箱验证码（未配 SMTP 时走演示模式） */
+	@Autowired
+	private com.fenglin.springboottest.service.EmailCodeService emailCodeService;
+
 	private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
 	/* ---------------- 令牌有效期 ---------------- */
@@ -262,6 +266,87 @@ public class AuthServiceImpl implements AuthService {
 		}
 		User u = userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getAccount, account));
 		return (u != null && u.getRole() != null && !u.getRole().isEmpty()) ? u.getRole() : "user";
+	}
+
+	/** 发送邮箱注册验证码（未配 SMTP 时 EmailCodeService 走演示模式，验证码随 data 返回） */
+	@Override
+	public Result sendEmailCode(String email) {
+		return emailCodeService.send(email);
+	}
+
+	/**
+	 * 邮箱验证码注册：独立于图形验证码通道，校验一次性邮箱码后建号。
+	 * 与 register 相同的账号/密码规则，额外校验邮箱唯一并写入 app_user.email。
+	 */
+	@Override
+	public Result registerByEmail(String account, String password, String email, String emailCode) {
+		String mail = email == null ? "" : email.trim().toLowerCase();
+		if (!EMAIL_RE.matcher(mail).matches()) {
+			return Result.fail("请输入有效的邮箱地址");
+		}
+		String err = emailCodeService.consume(mail, emailCode);
+		if (err != null) return Result.fail(err);
+
+		String acc = account == null ? "" : account.trim();
+		if (acc.length() < 3 || acc.length() > 64) {
+			return Result.fail("账号长度需为 3-64 位");
+		}
+		if (password == null || password.length() < 6 || password.length() > 15) {
+			return Result.fail("密码长度需为 6-15 位");
+		}
+		Long byAccount = userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getAccount, acc));
+		if (byAccount != null && byAccount > 0) {
+			return Result.fail("该账号已注册，请直接登录");
+		}
+		Long byEmail = userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getEmail, mail));
+		if (byEmail != null && byEmail > 0) {
+			return Result.fail("该邮箱已被使用，请直接登录或更换邮箱");
+		}
+
+		User user = new User();
+		user.setAccount(acc);
+		user.setPassword(encoder.encode(password));
+		user.setNickname(acc);
+		user.setEmail(mail);
+		user.setRole("user");
+		try {
+			userMapper.insert(user);
+		} catch (DuplicateKeyException dke) {
+			return Result.fail("该账号已注册，请直接登录");
+		}
+		return issueTokens(acc, roleOf(acc), "邮箱注册成功");
+	}
+
+	/**
+	 * 演示级第三方登录：不对接真实 OAuth，按 provider 用固定演示账号一键登录。
+	 * 账号不存在则自动注册（BCrypt 随机口令，用户无法用密码登录，只能走第三方入口），
+	 * 这样每个平台对应独立账号，收藏 / 足迹 / 成就互不串号。
+	 */
+	@Override
+	public Result socialLogin(String provider) {
+		String p = provider == null ? "" : provider.trim().toLowerCase();
+		String account;
+		String nickname;
+		switch (p) {
+			case "qq" -> { account = "qq@boonie.demo"; nickname = "QQ侠客"; }
+			case "wechat", "wx" -> { account = "wechat@boonie.demo"; nickname = "微信侠客"; }
+			case "email", "mail" -> { account = "email@boonie.demo"; nickname = "邮箱侠客"; }
+			default -> { return Result.fail("暂不支持的登录方式"); }
+		}
+		User user = userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getAccount, account));
+		if (user == null) {
+			user = new User();
+			user.setAccount(account);
+			user.setPassword(encoder.encode(UUID.randomUUID().toString())); // 随机口令，不可密码登录
+			user.setNickname(nickname);
+			user.setRole("user");
+			try {
+				userMapper.insert(user);
+			} catch (DuplicateKeyException ignored) {
+				// 并发首次登录撞唯一键：忽略，下方照常签发令牌
+			}
+		}
+		return issueTokens(account, "user", "第三方登录成功");
 	}
 
 	@Override

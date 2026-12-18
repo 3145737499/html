@@ -11,8 +11,11 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { recordRain } from '@/api/search'
+import { reportRainScore } from '@/api/profile'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const user = useUserStore()
 
 /* ---------------- 状态 ---------------- */
 const cvs = ref(null)
@@ -23,6 +26,8 @@ const paused = ref(false)
 const ended = ref(false) // 收伞结算态
 const mode = ref('serene') // serene 悠然 | storm 疾雨
 const rainLevel = ref(2) // 1 细雨 ~ 5 骤雨
+/** 佛系模式：伞面更大、雨势更慢、漏接不断韵 —— 最轻松的治愈档（默认开，贴合慢节奏偏好） */
+const zenMode = ref(true)
 
 const hud = reactive({
   score: 0,
@@ -169,11 +174,13 @@ function spawnDrop(forceType) {
   const stormy = mode.value === 'storm'
   const type = forceType || pickType()
   const baseV = 105 + (lv - 1) * 42 + rand(-14, 22)
+  // 佛系模式：落速整体放慢 25%，给足反应时间
+  const zenSlow = zenMode.value ? 0.75 : 1
   drops.push({
     type,
     x: rand(14, W - 14),
     y: -18,
-    vy: baseV * (stormy ? 1.55 : 1),
+    vy: baseV * (stormy ? 1.55 : 1) * zenSlow,
     vx: stormy ? rand(-46, 46) : rand(-14, 14),
     sway: rand(0, Math.PI * 2),
     swaySpd: rand(1.4, 2.6),
@@ -232,6 +239,8 @@ function onCatch(d) {
 function onMiss(d) {
   stats.missed += 1
   wisps.push({ x: d.x, y: waterY(), r: 2, alpha: 0.5 })
+  // 佛系模式：漏接不断韵，只轻描一笔，不给"韵断"的挫败感
+  if (zenMode.value) return
   if (hud.combo >= 5) {
     floats.push({ x: d.x, y: waterY() - 12, text: '韵断', alpha: 0.9, vy: -26, grey: true })
   }
@@ -283,8 +292,9 @@ function update(dt) {
     // 越界左右轻反弹
     if (d.x < 10 || d.x > W - 10) d.vx *= -1
 
-    // 接住判定：越过伞面高度且在伞面横向范围内
-    if (d.y >= uy && d.y <= uy + 26 && Math.abs(d.x - umb.x) <= umb.hw * 0.97) {
+    // 接住判定：佛系模式伞面判定加宽 60%，几乎接住即中，降低挑战压力
+    const catchW = umb.hw * (zenMode.value ? 1.55 : 0.97)
+    if (d.y >= uy && d.y <= uy + 26 && Math.abs(d.x - umb.x) <= catchW) {
       onCatch(d)
       drops.splice(i, 1)
       continue
@@ -801,6 +811,11 @@ function endGame() {
   ended.value = true
   paused.value = false
   recordRain() // 记录一次「伞下听雨」人次（后端 fire-and-forget）
+  // 登录后上报本局最高分到后端（后端取历史 max），驱动「听雨知音」等成就跨端同步
+  if (user.isLoggedIn) {
+    const bestScore = Math.max(best.serene || 0, best.storm || 0, hud.score || 0)
+    if (bestScore > 0) reportRainScore(bestScore).catch(() => {})
+  }
 }
 
 function toggleAudio() {
@@ -1089,6 +1104,13 @@ onBeforeUnmount(() => {
             :class="{ active: mode === 'storm' }"
             @click="mode = 'storm'"
           >疾雨挑战</button>
+          <button
+            type="button"
+            class="ctrl-btn zen-btn"
+            :class="{ active: zenMode }"
+            :title="zenMode ? '佛系模式已开：伞面更大、落雨更慢、漏接不断韵' : '点击开启佛系模式，最轻松的治愈档'"
+            @click="zenMode = !zenMode"
+          >{{ zenMode ? '佛系·开' : '佛系·关' }}</button>
         </div>
 
         <div class="ctrl-group">
@@ -1127,7 +1149,7 @@ onBeforeUnmount(() => {
       </div>
 
       <p class="rain-note">
-        雨珠 +1 · 飞花 +3 · 竹叶 +2 · 朱砂小印 +8 · 连韵不断有加成 · 韵断了也无妨，江湖嘛，图个自在。
+        雨珠 +1 · 飞花 +3 · 竹叶 +2 · 朱砂小印 +8 · 连韵不断有加成 · 韵断了也无妨，江湖嘛，图个自在。<template v-if="zenMode"> 佛系模式下伞面加宽、落雨放慢、漏接不断韵，只管慢慢听雨。</template>
       </p>
 
       <!-- 物候图例 -->
@@ -1536,6 +1558,18 @@ onBeforeUnmount(() => {
 .ctrl-btn.audio-btn {
   font-size: 12.5px;
   letter-spacing: 2px;
+}
+.ctrl-btn.zen-btn {
+  font-size: 12.5px;
+  letter-spacing: 1px;
+  color: #a37f3d;
+  border-color: rgba(163, 127, 61, 0.5);
+}
+.ctrl-btn.zen-btn.active {
+  color: #f8f2e4;
+  background: linear-gradient(120deg, #8a6a34, #a37f3d);
+  border-color: transparent;
+  box-shadow: 0 8px 20px rgba(163, 127, 61, 0.28);
 }
 .ctrl-play {
   padding: 9px 30px;

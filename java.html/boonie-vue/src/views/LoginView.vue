@@ -5,6 +5,7 @@
  * 已接入 Spring Boot 后端：
  *   登录  POST /api/auth/login
  *   注册  GET /api/auth/captcha + POST /api/auth/register（图形验证码）
+ *   注册  POST /api/auth/email-code + /register-by-email（邮箱验证码，未配 SMTP 时用演示码）
  * 流程：注册成功 → 不直接登录，跳回登录页并预填注册账号 → 输入密码登录 → 进入主页
  * 游客免注册：点「游客免注册·直接入阁」→ 用演示账号 demo@boonie.com 一键登录 → 直接进主页（不经过注册/登录页）
  */
@@ -14,7 +15,15 @@ import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useLoginForm } from '@/composables/useLoginForm'
 import { celebrate } from '@/composables/useCelebrate'
-import { getCaptcha, register as apiRegister, login as apiLogin, health } from '@/api/auth'
+import {
+  getCaptcha,
+  register as apiRegister,
+  login as apiLogin,
+  socialLogin as apiSocialLogin,
+  sendEmailCode as apiSendEmailCode,
+  registerByEmail as apiRegisterByEmail,
+  health,
+} from '@/api/auth'
 
 const router = useRouter()
 const route = useRoute()
@@ -38,6 +47,14 @@ const confirmPassword = ref('')
 const captchaImg = ref('')
 const captchaKey = ref('')
 const captchaLoading = ref(false)
+
+/* ---------------- 注册验证方式：图形 / 邮箱 ---------------- */
+const registerWay = ref('image') // 'image' | 'email'
+const email = ref('')
+const emailCode = ref('')
+const emailSending = ref(false)
+const emailCodeSent = ref(false)
+const demoCode = ref('') // 未配 SMTP 时后端下发的演示验证码
 
 /* ---------------- 后端连通性自检 ---------------- */
 const backendOk = ref(true)
@@ -203,8 +220,50 @@ function switchMode(target) {
   mode.value = target
   confirmPassword.value = ''
   setMsg('')
-  if (target === 'register' && !captchaImg.value) {
+  if (target === 'register' && registerWay.value === 'image' && !captchaImg.value) {
     loadCaptcha()
+  }
+}
+
+/** 切换注册验证方式（图形验证码 / 邮箱验证码） */
+function switchWay(way) {
+  if (registerWay.value === way) return
+  registerWay.value = way
+  setMsg('')
+  if (way === 'image' && !captchaImg.value) loadCaptcha()
+}
+
+/** 发送邮箱注册验证码：未配 SMTP 时后端返回演示码，自动填入并提示 */
+async function onSendEmailCode() {
+  const mail = email.value.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+    shake()
+    setMsg('请输入有效的邮箱地址', 'err')
+    return
+  }
+  emailSending.value = true
+  setMsg('')
+  try {
+    const res = await apiSendEmailCode(mail)
+    emailSending.value = false
+    if (!res.success) {
+      shake()
+      setMsg(res.message || '验证码发送失败，请稍后再试', 'err')
+      return
+    }
+    emailCodeSent.value = true
+    if (res.data?.demoCode) {
+      demoCode.value = res.data.demoCode
+      emailCode.value = res.data.demoCode
+      setMsg('演示模式：验证码 ' + res.data.demoCode + ' 已自动填入，五分钟内有效', 'ok')
+    } else {
+      demoCode.value = ''
+      setMsg(res.message || '验证码已发送，请查收邮箱', 'ok')
+    }
+  } catch {
+    emailSending.value = false
+    shake()
+    setMsg('网络异常，无法连接服务器', 'err')
   }
 }
 
@@ -229,10 +288,22 @@ async function onSubmit() {
       setMsg('两次输入的密码不一致', 'err')
       return
     }
-    if (!code.value.trim()) {
+    if (registerWay.value === 'image' && !code.value.trim()) {
       shake()
       setMsg('请输入图片中的 4 位验证码', 'err')
       return
+    }
+    if (registerWay.value === 'email') {
+      if (!email.value.trim()) {
+        shake()
+        setMsg('请输入邮箱地址', 'err')
+        return
+      }
+      if (!emailCode.value.trim()) {
+        shake()
+        setMsg('请先获取并填写邮箱验证码', 'err')
+        return
+      }
     }
   }
 
@@ -240,17 +311,25 @@ async function onSubmit() {
   setMsg('')
 
   try {
-    const res =
-      mode.value === 'login'
-        ? await apiLogin(acc, pwd)
-        : await apiRegister(acc, pwd, code.value.trim(), captchaKey.value)
+    let res
+    if (mode.value === 'login') {
+      res = await apiLogin(acc, pwd)
+    } else if (registerWay.value === 'email') {
+      res = await apiRegisterByEmail(acc, pwd, email.value.trim(), emailCode.value.trim())
+    } else {
+      res = await apiRegister(acc, pwd, code.value.trim(), captchaKey.value)
+    }
 
     if (!res.success) {
       loading.value = false
       shake()
       setMsg(res.message || '操作失败，请稍后再试', 'err')
-      // 验证码一次性使用，失败后自动换一张
-      if (mode.value === 'register') loadCaptcha()
+      // 图形验证码一次性使用，失败后自动换一张；邮箱验证码失败后需重新获取
+      if (mode.value === 'register' && registerWay.value === 'image') loadCaptcha()
+      if (mode.value === 'register' && registerWay.value === 'email') {
+        emailCode.value = ''
+        demoCode.value = ''
+      }
       return
     }
 
@@ -270,6 +349,9 @@ async function onSubmit() {
       password.value = ''
       confirmPassword.value = ''
       code.value = ''
+      emailCode.value = ''
+      demoCode.value = ''
+      emailCodeSent.value = false
       mode.value = 'login'
       setMsg('注册成功，请使用账号登录', 'ok')
       router.replace({ name: 'login', query: { account: acc, registered: '1' } })
@@ -284,6 +366,38 @@ async function onSubmit() {
 
 function onForgot() {
   setMsg('请联系阁主重置密码')
+}
+
+/**
+ * 演示级第三方登录：QQ / 微信 / 邮箱一键入阁。
+ * 后端按平台用固定演示账号（各平台数据隔离），后端不可用时给出友好提示。
+ */
+async function onSocial(provider) {
+  if (loading.value) return
+  loading.value = true
+  setMsg('')
+  const label = { qq: 'QQ', wechat: '微信', email: '邮箱' }[provider] || '第三方'
+  try {
+    const res = await apiSocialLogin(provider)
+    if (!res.success) {
+      loading.value = false
+      shake()
+      setMsg(res.message || `${label}登录暂不可用，请稍后再试`, 'err')
+      return
+    }
+    const acc = res.data || `${label}侠客`
+    user.login(acc, false, res.token || '', res.refreshToken || '')
+    user.setRole('')
+    await user.ensureProfile()
+    setMsg(`${label}入阁，伞下江湖见！`, 'ok')
+    celebrate()
+    loading.value = false
+    router.push({ name: 'home' })
+  } catch {
+    loading.value = false
+    shake()
+    setMsg('网络异常，无法连接服务器', 'err')
+  }
 }
 
 /**
@@ -458,8 +572,15 @@ async function guestLogin() {
             <p v-if="mode === 'register' && passwordState === 'err'" class="hint">密码需 6-15 位</p>
             <p v-if="mode === 'register' && confirmState === 'err'" class="hint">两次输入的密码不一致</p>
 
+            <!-- 注册模式：验证方式切换（图形 / 邮箱） -->
+            <div v-if="mode === 'register'" class="way-switch">
+              <button type="button" :class="{ on: registerWay === 'image' }" @click="switchWay('image')">图形验证码</button>
+              <span class="way-sep">·</span>
+              <button type="button" :class="{ on: registerWay === 'email' }" @click="switchWay('email')">邮箱验证码</button>
+            </div>
+
             <!-- 注册模式：图形验证码 -->
-            <div v-if="mode === 'register'" class="field">
+            <div v-if="mode === 'register' && registerWay === 'image'" class="field">
               <label for="code">验 证 码</label>
               <div class="code-row">
                 <input
@@ -491,6 +612,44 @@ async function guestLogin() {
               <span class="line"></span>
             </div>
 
+            <!-- 注册模式：邮箱验证码（未配 SMTP 时后端直接给演示码） -->
+            <template v-if="mode === 'register' && registerWay === 'email'">
+              <div class="field">
+                <label for="regemail">邮 箱</label>
+                <input
+                  id="regemail"
+                  v-model="email"
+                  class="input"
+                  placeholder="用于接收入阁验证码"
+                  autocomplete="email"
+                />
+                <span class="line"></span>
+              </div>
+              <div class="field">
+                <label for="emailcode">邮 箱 验 证 码</label>
+                <div class="code-row">
+                  <input
+                    id="emailcode"
+                    v-model="emailCode"
+                    class="input"
+                    placeholder="6 位数字验证码"
+                    maxlength="6"
+                    autocomplete="off"
+                  />
+                  <button
+                    type="button"
+                    class="code-btn"
+                    :disabled="emailSending"
+                    @click="onSendEmailCode"
+                  >
+                    {{ emailSending ? '发送中…' : (emailCodeSent ? '重新获取' : '获取验证码') }}
+                  </button>
+                </div>
+                <span class="line"></span>
+              </div>
+              <p v-if="demoCode" class="hint demo-hint">演示模式验证码：{{ demoCode }}（已自动填入，五分钟内有效）</p>
+            </template>
+
             <div v-if="mode === 'login'" class="row">
               <label class="remember">
                 <input v-model="remember" type="checkbox" />
@@ -520,20 +679,20 @@ async function guestLogin() {
           <div class="divider">{{ brand.divider }}</div>
 
           <div class="social">
-            <button type="button" title="敬请期待" disabled>
+            <button type="button" title="QQ 一键入阁（演示）" :disabled="loading" @click="onSocial('qq')">
               <svg viewBox="0 0 24 24" fill="#4e8d86"><path d="M9.2,4 C5.4,4 2.4,6.6 2.4,9.8 c0,1.8 1,3.5 2.6,4.5 l-0.7,2.1 2.5-1.3 c0.8,0.2 1.6,0.3 2.4,0.3 h0.3 C9.1,14.8 9,14.2 9,13.5 9,10.4 12,8 15.4,8 c0.3,0 0.7,0 1,0.1 C15.7,5.7 12.8,4 9.2,4 Z M7.2,8.2 c0.5,0 0.8,0.4 0.8,0.8 s-0.4,0.8 -0.8,0.8 -0.8,-0.4 -0.8,-0.8 0.4,-0.8 0.8,-0.8 Z M11.4,8.2 c0.5,0 0.8,0.4 0.8,0.8 s-0.4,0.8 -0.8,0.8 -0.8,-0.4 -0.8,-0.8 0.4,-0.8 0.8,-0.8 Z M15.5,9 c-3.2,0 -5.7,2.1 -5.7,4.6 0,2.6 2.6,4.6 5.7,4.6 0.7,0 1.4,-0.1 2,-0.3 l2.1,1.1 -0.6,-1.8 c1.5,-0.9 2.5,-2.3 2.5,-3.9 C21.5,11 18.7,9 15.5,9 Z M13.6,12 c0.4,0 0.7,0.3 0.7,0.7 s-0.3,0.7 -0.7,0.7 -0.7,-0.3 -0.7,-0.7 0.3,-0.7 0.7,-0.7 Z M17.4,12 c0.4,0 0.7,0.3 0.7,0.7 s-0.3,0.7 -0.7,0.7 -0.7,-0.3 -0.7,-0.7 0.3,-0.7 0.7,-0.7 Z"/></svg>
             </button>
-            <button type="button" title="敬请期待" disabled>
+            <button type="button" title="微信一键入阁（演示）" :disabled="loading" @click="onSocial('wechat')">
               <svg viewBox="0 0 24 24" fill="#a37f3d"><path d="M12,2 C8.2,2 5.2,5.1 5.2,9 c0,1.2 0.2,2.3 0.6,3.3 C5,13.6 4.2,15.4 4.2,16.4 c0,0.6 0.5,0.8 1,0.4 0.5,-0.3 1.1,-0.9 1.6,-1.4 0.2,0.3 0.4,0.5 0.7,0.8 C6.6,17 6.2,18 6.2,18.6 c0,0.5 0.4,0.6 0.9,0.3 0.6,-0.4 1.3,-1.1 1.8,-1.7 0.9,0.2 1.9,0.3 3.1,0.3 s2.2,-0.1 3.1,-0.3 c0.5,0.6 1.2,1.3 1.8,1.7 0.5,0.3 0.9,0.2 0.9,-0.3 0,-0.6 -0.4,-1.6 -1.3,-2.4 0.3,-0.3 0.5,-0.5 0.7,-0.8 0.5,0.5 1.1,1.1 1.6,1.4 0.5,0.4 1,0.2 1,-0.4 0,-1 -0.8,-2.8 -1.6,-4.1 0.4,-1 0.6,-2.1 0.6,-3.3 C18.8,5.1 15.8,2 12,2 Z"/></svg>
             </button>
-            <button type="button" title="敬请期待" disabled>
+            <button type="button" title="邮箱一键入阁（演示）" :disabled="loading" @click="onSocial('email')">
               <svg viewBox="0 0 24 24" fill="none" stroke="#b3362b" stroke-width="1.8">
                 <rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3,8 L12,14 L21,8" />
               </svg>
             </button>
           </div>
 
-          <p class="social-tip">第三方登录 · 敬请期待</p>
+          <p class="social-tip">第三方一键入阁 · 演示体验</p>
 
           <p class="foot">
             <template v-if="mode === 'login'">
@@ -909,6 +1068,34 @@ async function guestLogin() {
 }
 
 /* 注册实时校验提示 */
+/* 注册验证方式切换：图形验证码 / 邮箱验证码 */
+.way-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: -6px 0 18px;
+}
+.way-switch button {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  font-size: 12.5px;
+  letter-spacing: 2px;
+  color: #6f7d75;
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 0.2s, color 0.2s;
+}
+.way-switch button.on {
+  color: var(--cinnabar);
+  opacity: 1;
+  border-bottom: 1px solid var(--cinnabar);
+}
+.way-switch button:hover { opacity: 0.9; }
+.way-sep { color: #6f7d75; opacity: 0.4; font-size: 12px; }
+.demo-hint { color: #4e8d86; text-align: center; }
+
 .hint {
   margin: -12px 0 16px;
   font-size: 12.5px;
@@ -952,11 +1139,18 @@ async function guestLogin() {
   height: 20px;
 }
 
-/* 社交按钮：敬请期待 禁用态 */
-.social button.disabled {
-  opacity: 0.4;
+/* 社交按钮：可点击的第三方一键登录 */
+.social button {
+  cursor: pointer;
+  transition: transform 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
+}
+.social button:not(:disabled):hover {
+  transform: translateY(-3px) scale(1.08);
+  box-shadow: 0 6px 16px rgba(78, 141, 134, 0.25);
+}
+.social button:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
-  filter: grayscale(0.85);
 }
 
 /* 第三方登录提示 */

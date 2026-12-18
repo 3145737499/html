@@ -6,12 +6,14 @@ import com.fenglin.springboottest.entity.AppItem;
 import com.fenglin.springboottest.entity.Category;
 import com.fenglin.springboottest.entity.Favorite;
 import com.fenglin.springboottest.entity.Poem;
+import com.fenglin.springboottest.entity.RainScore;
 import com.fenglin.springboottest.entity.User;
 import com.fenglin.springboottest.entity.Visit;
 import com.fenglin.springboottest.mapper.AppItemMapper;
 import com.fenglin.springboottest.mapper.CategoryMapper;
 import com.fenglin.springboottest.mapper.FavoriteMapper;
 import com.fenglin.springboottest.mapper.PoemMapper;
+import com.fenglin.springboottest.mapper.RainScoreMapper;
 import com.fenglin.springboottest.mapper.UserMapper;
 import com.fenglin.springboottest.mapper.VisitMapper;
 import com.fenglin.springboottest.service.ProfileService;
@@ -47,6 +49,7 @@ public class ProfileServiceImpl implements ProfileService {
 	@Autowired private FavoriteMapper favoriteMapper;
 	@Autowired private VisitMapper visitMapper;
 	@Autowired private PoemMapper poemMapper;
+	@Autowired private RainScoreMapper rainScoreMapper;
 
 	@Override
 	public Result summary(String account) {
@@ -195,6 +198,58 @@ public class ProfileServiceImpl implements ProfileService {
 		return Result.ok("足迹已记入");
 	}
 
+	/** 修改昵称：1-20 字，trim，回写 app_user.nickname */
+	@Override
+	public Result updateNickname(String account, String nickname) {
+		if (nickname == null || (nickname = nickname.trim()).isEmpty()) {
+			return Result.fail("昵称不能为空");
+		}
+		if (nickname.length() > 20) {
+			return Result.fail("昵称不能超过 20 字");
+		}
+		User user = userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getAccount, account));
+		if (user == null) return Result.fail("账号不存在");
+		user.setNickname(nickname);
+		user.setUpdatedAt(LocalDateTime.now());
+		userMapper.updateById(user);
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("nickname", nickname);
+		Result r = Result.ok("昵称已更新");
+		r.setData(data);
+		return r;
+	}
+
+	/**
+	 * 上报听雨成绩：只保留历史最高分（幂等，取 max）。
+	 * 后端判定，不再信任前端 localStorage —— 换端同步、不可伪造。
+	 */
+	@Override
+	public Result reportRain(String account, Integer score) {
+		int s = score == null ? 0 : Math.max(0, Math.min(score, 1_000_000));
+		RainScore row = rainScoreMapper.selectOne(
+				new LambdaQueryWrapper<RainScore>().eq(RainScore::getAccount, account));
+		int old = row == null ? 0 : (int) nz(row.getBest());
+		boolean isNewRecord = s > old;
+		if (row == null) {
+			RainScore r = new RainScore();
+			r.setAccount(account);
+			r.setBest(s);
+			r.setCreatedAt(LocalDateTime.now());
+			r.setUpdatedAt(LocalDateTime.now());
+			rainScoreMapper.insert(r);
+		} else if (isNewRecord) {
+			row.setBest(s);
+			row.setUpdatedAt(LocalDateTime.now());
+			rainScoreMapper.updateById(row);
+		}
+		Map<String, Object> data = new LinkedHashMap<>();
+		data.put("best", Math.max(old, s));
+		data.put("isNewRecord", isNewRecord);
+		Result r = Result.ok("ok");
+		r.setData(data);
+		return r;
+	}
+
 	/** 藏品 -> 前端卡片字段 */
 	private Map<String, Object> itemMap(AppItem it, Map<Long, String> codeById) {
 		Map<String, Object> m = new LinkedHashMap<>();
@@ -244,6 +299,7 @@ public class ProfileServiceImpl implements ProfileService {
 			new AchievementDef("poem5", "诗酒风流", "留下五句，与古人唱和", "🍃", "poems", 5),
 			new AchievementDef("qi30", "文气初成", "积攒三十文气", "✨", "points", 30),
 			new AchievementDef("qi100", "名动一方", "积攒百文气，声名渐起", "🎖️", "points", 100),
+			new AchievementDef("rain", "听雨知音", "伞下听雨得六百分，忙里偷闲", "☂️", "rain", 600),
 			new AchievementDef("veteran", "江湖故人", "入阁已满三十日", "🏯", "days", 30)
 	);
 
@@ -258,6 +314,10 @@ public class ProfileServiceImpl implements ProfileService {
 				new LambdaQueryWrapper<Poem>().eq(Poem::getAccount, account)));
 		long points = favorites * 10 + visits * 3 + poems * 15;
 
+		RainScore rainRow = rainScoreMapper.selectOne(
+				new LambdaQueryWrapper<RainScore>().eq(RainScore::getAccount, account));
+		long rainBest = rainRow == null ? 0 : nz(rainRow.getBest());
+
 		User user = userMapper.selectOne(new LambdaQueryWrapper<User>().eq(User::getAccount, account));
 		long days = user != null && user.getCreatedAt() != null
 				? java.time.temporal.ChronoUnit.DAYS.between(user.getCreatedAt().toLocalDate(), LocalDate.now())
@@ -271,6 +331,7 @@ public class ProfileServiceImpl implements ProfileService {
 				case "visits" -> visits;
 				case "poems" -> poems;
 				case "points" -> points;
+				case "rain" -> rainBest;
 				case "days" -> days;
 				default -> 0;
 			};
@@ -298,6 +359,7 @@ public class ProfileServiceImpl implements ProfileService {
 	}
 
 	private long nz(Long v) { return v == null ? 0L : v; }
+	private long nz(Integer v) { return v == null ? 0L : v.longValue(); }
 
 	private static Map<String, Object> mapOf(Object... kv) {
 		Map<String, Object> m = new LinkedHashMap<>();

@@ -10,7 +10,7 @@ import { useRouter } from 'vue-router'
 
 import { useUserStore } from '@/stores/user'
 import { useReveal } from '@/composables/useReveal'
-import { fetchProfileSummary, toggleFavorite, fetchAchievements } from '@/api/profile'
+import { fetchProfileSummary, toggleFavorite, fetchAchievements, updateNickname } from '@/api/profile'
 import { cardCover } from '@/utils/cardCover'
 import InkMotif from '@/components/InkMotif.vue'
 
@@ -23,6 +23,10 @@ const loading = ref(true)
 const data = ref(null)
 const activeTab = ref('favorites')
 const achievements = ref(null)
+// 昵称编辑
+const editingNick = ref(false)
+const nickDraft = ref('')
+const nickSaving = ref(false)
 
 onMounted(async () => {
   // 确保账号信息已回补（角色等），不影响展示
@@ -30,31 +34,10 @@ onMounted(async () => {
   await Promise.all([load(), loadAchievements()])
 })
 
-/** 成就：后端判定 + 听雨本地最高分补充（无惩罚，慢慢攒） */
+/** 成就：全部由后端判定（含听雨知音，读 app_rain_score 历史最高分），换端同步、不可伪造 */
 async function loadAchievements() {
   const res = await fetchAchievements()
-  if (!res.success || !res.data) return
-  const items = [...(res.data.items || [])]
-  // 听雨知音：读本地最高分（serene/storm 取较大），满 600 达成
-  let rainBest = 0
-  try {
-    const raw = localStorage.getItem('boonie-rain-best')
-    if (raw) {
-      const o = JSON.parse(raw)
-      rainBest = Math.max(o.serene || 0, o.storm || 0)
-    }
-  } catch { /* 隐私模式忽略 */ }
-  const rainTarget = 600
-  items.push({
-    code: 'rain', name: '听雨知音', desc: '伞下听雨得六百分，忙里偷闲', icon: '☂️',
-    unlocked: rainBest >= rainTarget, current: rainBest, target: rainTarget,
-    progress: Math.min(100, Math.round(rainBest * 100 / rainTarget)),
-  })
-  achievements.value = {
-    items,
-    unlocked: (res.data.unlocked || 0) + (rainBest >= rainTarget ? 1 : 0),
-    total: (res.data.total || 0) + 1,
-  }
+  if (res.success && res.data) achievements.value = res.data
 }
 
 async function load() {
@@ -74,6 +57,24 @@ const stats = computed(() => data.value?.stats || { favorites: 0, visits: 0, poe
 async function onUnfav(id) {
   const res = await toggleFavorite(id)
   if (res.success) await load()
+}
+
+/** 昵称编辑：打开 / 保存 / 取消 */
+function startEditNick() {
+  nickDraft.value = data.value?.nickname || data.value?.account || ''
+  editingNick.value = true
+}
+async function saveNick() {
+  const v = nickDraft.value.trim()
+  if (!v || v.length > 20) return
+  nickSaving.value = true
+  const res = await updateNickname(v)
+  nickSaving.value = false
+  if (res.success) {
+    editingNick.value = false
+    if (res.data?.nickname) user.account = res.data.nickname
+    await load()
+  }
 }
 
 function goDetail(id) {
@@ -112,8 +113,24 @@ const currentList = computed(() => {
         <div class="pf-account card reveal">
           <div class="pf-avatar">{{ (data.nickname || data.account || '客').slice(0, 1) }}</div>
           <div class="pf-identity">
-            <h2>{{ data.nickname || data.account }}</h2>
-            <p class="pf-acc-line">{{ data.account }}<span class="pf-role">{{ data.role === 'admin' ? '阁主' : '侠客' }}</span></p>
+            <template v-if="editingNick">
+              <div class="pf-nick-edit">
+                <input
+                  v-model="nickDraft" class="pf-nick-input" maxlength="20"
+                  placeholder="起个江湖名号（1-20 字）"
+                  @keyup.enter="saveNick" @keyup.esc="editingNick = false"
+                />
+                <button type="button" class="pf-nick-save" :disabled="nickSaving || !nickDraft.trim()" @click="saveNick">保存</button>
+                <button type="button" class="pf-nick-cancel" @click="editingNick = false">取消</button>
+              </div>
+            </template>
+            <template v-else>
+              <h2>
+                {{ data.nickname || data.account }}
+                <button type="button" class="pf-nick-edit-btn" title="修改名号" @click="startEditNick">✎</button>
+              </h2>
+              <p class="pf-acc-line">{{ data.account }}<span class="pf-role">{{ data.role === 'admin' ? '阁主' : '侠客' }}</span></p>
+            </template>
           </div>
           <div class="pf-level">
             <div class="pf-level-top">
@@ -235,7 +252,16 @@ const currentList = computed(() => {
 .pf-account { display: flex; align-items: center; gap: 20px; padding: 24px 28px; margin-bottom: 18px; flex-wrap: wrap; }
 .pf-avatar { width: 64px; height: 64px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; background: linear-gradient(120deg, #28524b, #3d6f66); color: #f8f2e4; font-size: 28px; box-shadow: 0 6px 16px rgba(40, 82, 75, 0.25); }
 .pf-identity { flex: 1; min-width: 180px; }
-.pf-identity h2 { margin: 0 0 6px; font-size: 21px; letter-spacing: 3px; color: var(--ink); font-weight: 500; }
+.pf-identity h2 { margin: 0 0 6px; font-size: 21px; letter-spacing: 3px; color: var(--ink); font-weight: 500; display: flex; align-items: center; gap: 8px; }
+.pf-nick-edit-btn { border: 0; background: transparent; color: var(--gold-deep); font-size: 16px; cursor: pointer; opacity: 0.6; padding: 2px 6px; transition: opacity 0.2s, transform 0.2s; }
+.pf-nick-edit-btn:hover { opacity: 1; transform: scale(1.15); }
+.pf-nick-edit { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.pf-nick-input { flex: 1; min-width: 140px; max-width: 260px; border: 1px solid rgba(163, 127, 61, 0.5); border-radius: 6px; padding: 6px 10px; font: inherit; font-size: 15px; color: var(--ink); background: rgba(255,255,255,0.6); outline: none; }
+.pf-nick-input:focus { border-color: var(--jade); }
+.pf-nick-save, .pf-nick-cancel { border: 0; border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.pf-nick-save { background: linear-gradient(120deg, #28524b, #3d6f66); color: #f8f2e4; }
+.pf-nick-save:disabled { opacity: 0.5; cursor: not-allowed; }
+.pf-nick-cancel { background: transparent; color: var(--ink-soft); border: 1px solid rgba(61,80,75,0.25); }
 .pf-acc-line { margin: 0; font-size: 13px; color: var(--ink-soft); opacity: 0.8; display: flex; align-items: center; gap: 10px; }
 .pf-role { border: 1px solid rgba(163, 127, 61, 0.6); color: var(--gold-deep); border-radius: 999px; padding: 1px 10px; font-size: 12px; }
 .pf-level { flex: 1; min-width: 240px; }

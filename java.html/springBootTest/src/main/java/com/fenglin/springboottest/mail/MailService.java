@@ -26,12 +26,12 @@ public class MailService {
 	@Value("${spring.mail.username:}")
 	private String from;
 
-	@Value("${app.mail.from-name:熊出没社区}")
+	@Value("${app.mail.from-name:离恨烟·烟雨阁}")
 	private String fromName;
 
 	/** 发送注册验证码邮件；返回 true 表示已真实投递，false 表示发送失败（回退控制台） */
 	public boolean sendCode(String to, String code) {
-		String subject = "【熊出没社区】你的注册验证码";
+		String subject = "【离恨烟·烟雨阁】你的入阁验证码";
 		String html = buildHtml(code);
 		try {
 			MimeMessage message = mailSender.createMimeMessage();
@@ -59,17 +59,18 @@ public class MailService {
 		return false;
 	}
 
-	/** 构建验证码邮件 HTML 内容（熊出没主题） */
+	/** 构建验证码邮件 HTML 内容（水墨 · 离恨烟烟雨阁主题） */
 	private String buildHtml(String code) {
 		return """
-			<div style="max-width:480px;margin:0 auto;padding:24px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;background:#0f1b2d;border-radius:16px;color:#e8eef7;">
-			  <div style="text-align:center;font-size:20px;font-weight:700;color:#7fd1ff;">🌲 熊出没社区</div>
-			  <p style="margin-top:20px;font-size:15px;line-height:1.7;">你好！你正在注册 <b>熊出没社区</b> 账号，本次操作的验证码如下：</p>
-			  <div style="margin:18px 0;padding:18px 0;text-align:center;background:linear-gradient(135deg,#16324f,#1f4e79);border-radius:12px;">
-			    <span style="font-size:32px;font-weight:800;letter-spacing:8px;color:#aee1ff;">%s</span>
+			<div style="max-width:480px;margin:0 auto;padding:28px;font-family:'PingFang SC','Microsoft YaHei',serif;background:#f5efe1;border-radius:6px;color:#3d504b;border:1px solid #d9cdb4;">
+			  <div style="text-align:center;font-size:21px;letter-spacing:6px;color:#3d504b;">☂ 离恨烟 · 烟雨阁</div>
+			  <div style="margin:14px auto 0;width:60px;height:2px;background:#a37f3d;"></div>
+			  <p style="margin-top:22px;font-size:15px;line-height:1.9;">阁下正在申请入阁通牒，本次的入阁验证码如下：</p>
+			  <div style="margin:18px 0;padding:20px 0;text-align:center;background:#eae0cc;border-top:1px solid #c9b995;border-bottom:1px solid #c9b995;">
+			    <span style="font-size:32px;font-weight:700;letter-spacing:10px;color:#b3362b;">%s</span>
 			  </div>
-			  <p style="font-size:13px;color:#9fb0c3;line-height:1.7;">验证码 5 分钟内有效，请勿泄露给他人。若非本人操作，请忽略本邮件。</p>
-			  <p style="font-size:12px;color:#6b7d92;margin-top:24px;text-align:center;">© 2026 熊出没社区 · 演示作品</p>
+			  <p style="font-size:13px;color:#6f7d75;line-height:1.9;">验证码五分钟内有效，请勿示人。若非本人操作，且当窗外烟雨未歇，忽略此笺即可。</p>
+			  <p style="font-size:12px;color:#9a9a8c;margin-top:24px;text-align:center;letter-spacing:2px;">烟水茫茫 · 离恨绵绵</p>
 			</div>
 			""".formatted(code);
 	}

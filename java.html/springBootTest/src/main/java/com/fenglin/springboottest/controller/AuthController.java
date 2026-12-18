@@ -60,6 +60,26 @@ public class AuthController {
 		return authService.refresh(body.get("refreshToken"));
 	}
 
+	/** 演示级第三方登录：body { provider: qq|wechat|email } */
+	@PostMapping("/social")
+	public Result social(@RequestBody Map<String, String> body) {
+		return authService.socialLogin(body == null ? null : body.get("provider"));
+	}
+
+	/** 发送邮箱注册验证码：body { email } -> data: { demo, demoCode? } */
+	@PostMapping("/email-code")
+	public Result emailCode(@RequestBody Map<String, String> body) {
+		return authService.sendEmailCode(body == null ? null : body.get("email"));
+	}
+
+	/** 邮箱验证码注册：body { account, password, email, emailCode } */
+	@PostMapping("/register-by-email")
+	public Result registerByEmail(@RequestBody Map<String, String> body) {
+		if (body == null) return Result.fail("参数缺失");
+		return authService.registerByEmail(
+				body.get("account"), body.get("password"), body.get("email"), body.get("emailCode"));
+	}
+
 	/**
 	 * 当前登录用户自身信息（供前端判断是否展示「后台管理」入口）
 	 * 需携带 Authorization: Bearer <token>，无效返回 401
